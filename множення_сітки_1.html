@@ -1,0 +1,2685 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>×</title>
+  <style>
+    /* =====================================================================
+       RESET & FULL-SCREEN VIEWPORT
+       ===================================================================== */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      font-family: "Fredoka", "Nunito", "Quicksand", "Trebuchet MS", "Arial Rounded MT Bold", system-ui, -apple-system, sans-serif;
+      background: #f6b868;
+      touch-action: manipulation;
+    }
+
+    /* Background living world canvas & foreground celebration FX canvas */
+    #bgCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      z-index: 1;
+    }
+
+    #fxCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      z-index: 30;
+      pointer-events: none;
+    }
+
+    /* =====================================================================
+       MAIN GAME STAGE LAYOUT
+       ===================================================================== */
+    #stage {
+      position: relative;
+      z-index: 10;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(14px, 2.4vw, 34px);
+      padding: clamp(12px, 2.5vw, 36px);
+      pointer-events: none;
+    }
+
+    @media (max-width: 780px) and (orientation: portrait) {
+      #stage {
+        flex-direction: column;
+        gap: clamp(12px, 2vh, 22px);
+      }
+    }
+
+    /* =====================================================================
+       ORNATE CARVED WOODEN PUZZLE BOARD
+       ===================================================================== */
+    #boardFrame {
+      position: relative;
+      pointer-events: auto;
+      padding: clamp(18px, 2.2vw, 28px) clamp(16px, 2vw, 26px) clamp(16px, 2vw, 26px);
+      border-radius: clamp(24px, 3vw, 38px);
+      background:
+        repeating-linear-gradient(
+          8deg,
+          rgba(255, 222, 165, 0.06) 0px,
+          rgba(255, 222, 165, 0.06) 3px,
+          rgba(64, 30, 10, 0.09) 3px,
+          rgba(64, 30, 10, 0.09) 9px
+        ),
+        linear-gradient(155deg, #9a5a2c 0%, #7c421c 48%, #5b2c10 100%);
+      border: 4px solid #c98a4a;
+      box-shadow:
+        0 22px 48px rgba(52, 24, 6, 0.45),
+        0 8px 16px rgba(52, 24, 6, 0.3),
+        inset 0 3px 6px rgba(255, 232, 188, 0.45),
+        inset 0 -6px 12px rgba(42, 18, 4, 0.6);
+      transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.35s ease;
+    }
+
+    /* Subtle carved corner rivets */
+    #boardFrame::before,
+    #boardFrame::after {
+      content: "";
+      position: absolute;
+      inset: 8px;
+      border-radius: clamp(18px, 2.4vw, 30px);
+      border: 2px dashed rgba(255, 220, 160, 0.25);
+      pointer-events: none;
+    }
+
+    #boardFrame::after {
+      inset: 4px;
+      border: 1.5px solid rgba(55, 24, 7, 0.45);
+    }
+
+    #boardFrame.transition-out {
+      transform: scale(0.92) translateY(14px);
+      opacity: 0;
+    }
+
+    #boardFrame.celebrate-pulse {
+      animation: boardCelebrate 0.9s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    @keyframes boardCelebrate {
+      0% { transform: scale(1); }
+      35% { transform: scale(1.045) rotate(-0.8deg); }
+      70% { transform: scale(1.02) rotate(0.8deg); }
+      100% { transform: scale(1) rotate(0deg); }
+    }
+
+    /* Subtle decorative brass/amber gem dots on the top wood trim */
+    #levelGems {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(6px, 0.9vw, 11px);
+      margin-bottom: clamp(10px, 1.4vh, 16px);
+    }
+
+    .gem-dot {
+      width: clamp(9px, 1.1vw, 13px);
+      height: clamp(9px, 1.1vw, 13px);
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #6d3a1a, #3c1c09);
+      border: 1.5px solid rgba(226, 172, 106, 0.45);
+      box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.55);
+      transition: all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .gem-dot.done {
+      background: radial-gradient(circle at 32% 30%, #a5f3c4, #28a86b 65%, #166a42);
+      border-color: #d7ffea;
+      box-shadow: 0 0 8px rgba(72, 232, 148, 0.65);
+    }
+
+    .gem-dot.active {
+      transform: scale(1.38);
+      background: radial-gradient(circle at 32% 30%, #fff7be, #ffbe2e 60%, #d47b08);
+      border-color: #fff6c9;
+      box-shadow: 0 0 12px rgba(255, 212, 74, 0.95);
+    }
+
+    /* =====================================================================
+       3x3 PUZZLE GRID & GLAZED CERAMIC TILES
+       ===================================================================== */
+    #gridWrap {
+      position: relative;
+      padding: clamp(8px, 1.1vw, 14px);
+      border-radius: clamp(18px, 2.2vw, 26px);
+      background: linear-gradient(160deg, #4b230d 0%, #3a1907 100%);
+      box-shadow:
+        inset 0 6px 14px rgba(18, 7, 2, 0.75),
+        inset 0 -2px 4px rgba(255, 200, 135, 0.18);
+    }
+
+    #puzzleGrid {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(3, clamp(78px, 12.2vmin, 132px));
+      grid-template-rows: repeat(3, clamp(78px, 12.2vmin, 132px));
+      gap: clamp(8px, 1.2vmin, 15px);
+      z-index: 2;
+    }
+
+    /* Base Tile Styling */
+    .tile {
+      position: relative;
+      border-radius: clamp(14px, 2vmin, 22px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: clamp(32px, 5.4vmin, 60px);
+      font-weight: 900;
+      letter-spacing: -0.02em;
+      cursor: default;
+      transition:
+        transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1),
+        box-shadow 0.25s ease,
+        filter 0.25s ease,
+        border-color 0.25s ease;
+      overflow: hidden;
+    }
+
+    /* Glossy ceramic top reflection */
+    .tile::before {
+      content: "";
+      position: absolute;
+      top: 4px;
+      left: 8%;
+      right: 8%;
+      height: 36%;
+      border-radius: 12px 12px 50% 50%;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0) 100%);
+      pointer-events: none;
+    }
+
+    /* Subtle geometric ceramic motif inside tiles */
+    .tile::after {
+      content: "";
+      position: absolute;
+      inset: 5px;
+      border-radius: clamp(10px, 1.5vmin, 16px);
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      pointer-events: none;
+    }
+
+    /* Top-left Multiplication Medallion Tile */
+    .tile-op {
+      background: radial-gradient(circle at 35% 28%, #f8d47c 0%, #d19232 58%, #8f5714 100%);
+      border: 3px solid #ffe7a8;
+      box-shadow:
+        0 6px 12px rgba(24, 10, 2, 0.45),
+        inset 0 2px 5px rgba(255, 248, 214, 0.7),
+        inset 0 -4px 8px rgba(96, 52, 8, 0.65);
+    }
+
+    .gear-svg {
+      width: 78%;
+      height: 78%;
+      filter: drop-shadow(0 3px 4px rgba(68, 34, 4, 0.45));
+      transition: transform 0.75s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    /* Factor Header Tiles (c1, c2, r1, r2) - Warm Amber-Terracotta Glazed Ceramic */
+    .tile-factor {
+      color: #fffaf0;
+      text-shadow: 0 3px 0 rgba(124, 44, 12, 0.65), 0 5px 10px rgba(80, 24, 4, 0.35);
+      background:
+        radial-gradient(circle at 20% 20%, rgba(255, 232, 175, 0.24) 0%, transparent 45%),
+        radial-gradient(circle at 82% 82%, rgba(168, 52, 16, 0.32) 0%, transparent 50%),
+        linear-gradient(145deg, #f3933b 0%, #de6828 55%, #bf4919 100%);
+      border: 3px solid #ffc987;
+      box-shadow:
+        0 6px 12px rgba(28, 10, 2, 0.42),
+        inset 0 2px 4px rgba(255, 238, 200, 0.5),
+        inset 0 -4px 8px rgba(125, 36, 8, 0.55);
+    }
+
+    /* Product Tiles (p11, p12, p21, p22) - Vibrant Turquoise / Emerald Glazed Ceramic */
+    .tile-product {
+      color: #ffffff;
+      text-shadow: 0 3px 0 rgba(10, 78, 76, 0.68), 0 5px 10px rgba(6, 52, 50, 0.35);
+      background:
+        radial-gradient(circle at 22% 20%, rgba(188, 255, 245, 0.25) 0%, transparent 46%),
+        radial-gradient(circle at 80% 82%, rgba(9, 86, 84, 0.32) 0%, transparent 50%),
+        linear-gradient(145deg, #32c5b2 0%, #1d9e94 55%, #127876 100%);
+      border: 3px solid #96f3e5;
+      box-shadow:
+        0 6px 12px rgba(18, 12, 4, 0.42),
+        inset 0 2px 4px rgba(215, 255, 249, 0.55),
+        inset 0 -4px 8px rgba(8, 74, 72, 0.55);
+    }
+
+    /* Alternate honey-emerald warmth for diagonal product cells */
+    .tile-product.alt-glaze {
+      text-shadow: 0 3px 0 rgba(15, 84, 48, 0.68), 0 5px 10px rgba(8, 56, 30, 0.35);
+      background:
+        radial-gradient(circle at 22% 20%, rgba(214, 255, 198, 0.26) 0%, transparent 46%),
+        radial-gradient(circle at 80% 82%, rgba(15, 92, 50, 0.32) 0%, transparent 50%),
+        linear-gradient(145deg, #42c97d 0%, #24a460 55%, #167c46 100%);
+      border-color: #a8f7c7;
+    }
+
+    .tile-sample-clickable {
+      cursor: pointer;
+    }
+
+    .tile-sample-clickable:hover {
+      transform: translateY(-2px) scale(1.03);
+    }
+
+    /* Empty Editable Carved Wooden Recess */
+    .tile-empty {
+      cursor: pointer;
+      color: #fff3c4;
+      text-shadow: 0 3px 6px rgba(48, 20, 4, 0.7);
+      background:
+        repeating-linear-gradient(
+          -12deg,
+          rgba(255, 210, 145, 0.04) 0px,
+          rgba(255, 210, 145, 0.04) 4px,
+          rgba(28, 11, 2, 0.14) 4px,
+          rgba(28, 11, 2, 0.14) 10px
+        ),
+        radial-gradient(circle at 50% 45%, #73401f 0%, #532910 75%, #411e0a 100%);
+      border: 3px solid #d49a57;
+      box-shadow:
+        inset 0 8px 16px rgba(24, 9, 2, 0.75),
+        inset 0 -3px 6px rgba(255, 215, 150, 0.25),
+        0 3px 6px rgba(24, 10, 2, 0.35);
+      animation: emptyPulse 2.4s ease-in-out infinite;
+    }
+
+    .tile-empty::before {
+      opacity: 0.14;
+    }
+
+    .tile-empty::after {
+      border-style: dotted;
+      border-color: rgba(255, 220, 145, 0.42);
+    }
+
+    @keyframes emptyPulse {
+      0%, 100% { border-color: #d49a57; }
+      50% { border-color: #ffdd85; }
+    }
+
+    .tile-empty:hover {
+      transform: scale(1.03);
+      border-color: #ffe28a;
+    }
+
+    /* Active Selected Empty Cell */
+    .tile-selected {
+      animation: none !important;
+      transform: scale(1.06);
+      border: 3.5px solid #fff3a8 !important;
+      background:
+        radial-gradient(circle at 50% 45%, #995826 0%, #6d3713 78%, #54280b 100%) !important;
+      box-shadow:
+        0 0 0 4px rgba(255, 219, 92, 0.55),
+        0 0 24px rgba(255, 212, 72, 0.85),
+        inset 0 6px 14px rgba(34, 14, 3, 0.6) !important;
+      z-index: 4;
+    }
+
+    /* Subtle blinking input cursor bar inside selected empty cell when blank */
+    .cursor-bar {
+      width: 5px;
+      height: 46%;
+      border-radius: 4px;
+      background: #ffe88e;
+      box-shadow: 0 0 10px #ffd44d;
+      animation: blinkCursor 0.9s steps(2, start) infinite;
+    }
+
+    @keyframes blinkCursor {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.15; }
+    }
+
+    /* Sample Demo Active Triple Gentle Golden Glow & Pulse */
+    .tile-demo-focus {
+      transform: scale(1.06);
+      filter: brightness(1.16) saturate(1.12);
+      box-shadow:
+        0 0 0 4px #fff3a3,
+        0 0 26px rgba(255, 216, 77, 0.92),
+        0 8px 16px rgba(30, 12, 2, 0.45);
+      animation: demoGlowPulse 1.6s ease-in-out infinite;
+      z-index: 4;
+    }
+
+    .tile-demo-product {
+      animation: demoProductPulse 1.6s ease-in-out infinite;
+    }
+
+    @keyframes demoGlowPulse {
+      0%, 100% {
+        transform: scale(1.04);
+        box-shadow:
+          0 0 0 3.5px #fff3a3,
+          0 0 18px rgba(255, 216, 77, 0.75),
+          0 8px 16px rgba(30, 12, 2, 0.45);
+      }
+      50% {
+        transform: scale(1.08);
+        box-shadow:
+          0 0 0 5px #fff9c4,
+          0 0 32px rgba(255, 224, 96, 1),
+          0 10px 20px rgba(30, 12, 2, 0.48);
+      }
+    }
+
+    @keyframes demoProductPulse {
+      0%, 25%, 100% {
+        transform: scale(1.04);
+        box-shadow:
+          0 0 0 3.5px #fff3a3,
+          0 0 18px rgba(255, 216, 77, 0.75),
+          0 8px 16px rgba(30, 12, 2, 0.45);
+      }
+      62% {
+        transform: scale(1.1);
+        box-shadow:
+          0 0 0 6px #fffbe0,
+          0 0 36px rgba(255, 226, 102, 1),
+          0 10px 22px rgba(30, 12, 2, 0.5);
+      }
+    }
+
+    /* Newly Solved Pop Animation */
+    .tile-solved-pop {
+      animation: solvedPop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    @keyframes solvedPop {
+      0% { transform: scale(0.82); filter: brightness(1.6); }
+      45% { transform: scale(1.14); filter: brightness(1.3); }
+      100% { transform: scale(1); filter: brightness(1); }
+    }
+
+    /* Wrong Answer Shake Animation */
+    .tile-wrong {
+      animation: wrongShake 0.42s ease-in-out !important;
+      border-color: #ff7c6b !important;
+      box-shadow:
+        0 0 0 4px rgba(255, 107, 90, 0.55),
+        0 0 18px rgba(255, 92, 74, 0.7),
+        inset 0 6px 14px rgba(68, 12, 8, 0.65) !important;
+    }
+
+    @keyframes wrongShake {
+      0%, 100% { transform: translateX(0) scale(1.04); }
+      20% { transform: translateX(-8px) rotate(-3deg) scale(1.04); }
+      45% { transform: translateX(8px) rotate(3deg) scale(1.04); }
+      70% { transform: translateX(-5px) rotate(-2deg) scale(1.04); }
+      88% { transform: translateX(4px) rotate(1deg) scale(1.04); }
+    }
+
+    /* =====================================================================
+       COMPACT CARVED-WOOD CERAMIC ON-SCREEN NUMPAD
+       ===================================================================== */
+    #numpadPanel {
+      pointer-events: auto;
+      padding: clamp(12px, 1.6vmin, 18px);
+      border-radius: clamp(20px, 2.6vw, 30px);
+      background:
+        repeating-linear-gradient(
+          10deg,
+          rgba(255, 224, 168, 0.05) 0px,
+          rgba(255, 224, 168, 0.05) 3px,
+          rgba(60, 26, 8, 0.09) 3px,
+          rgba(60, 26, 8, 0.09) 9px
+        ),
+        linear-gradient(155deg, #955629 0%, #743d19 52%, #55280d 100%);
+      border: 3.5px solid #c98a4a;
+      box-shadow:
+        0 18px 36px rgba(48, 22, 6, 0.42),
+        inset 0 3px 5px rgba(255, 232, 188, 0.42),
+        inset 0 -5px 10px rgba(40, 16, 4, 0.55);
+      transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.35s ease;
+    }
+
+    #numpadPanel.hidden-panel {
+      display: none;
+    }
+
+    #numpadGrid {
+      display: grid;
+      grid-template-columns: repeat(3, clamp(48px, 6.8vmin, 66px));
+      grid-template-rows: repeat(4, clamp(48px, 6.8vmin, 66px));
+      gap: clamp(7px, 1vmin, 11px);
+    }
+
+    @media (max-width: 780px) and (orientation: portrait) {
+      #numpadGrid {
+        grid-template-columns: repeat(6, clamp(42px, 12vw, 56px));
+        grid-template-rows: repeat(2, clamp(42px, 12vw, 56px));
+      }
+      .num-btn-zero {
+        grid-column: auto !important;
+      }
+    }
+
+    .num-btn {
+      position: relative;
+      border: 2.5px solid #ffe5a3;
+      border-radius: clamp(12px, 1.7vmin, 18px);
+      background: linear-gradient(155deg, #ffcf6e 0%, #f09e34 58%, #d47a17 100%);
+      color: #532407;
+      font-family: inherit;
+      font-size: clamp(22px, 3.4vmin, 32px);
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow:
+        0 5px 0 #8a470c,
+        0 7px 12px rgba(34, 14, 2, 0.4),
+        inset 0 2px 4px rgba(255, 250, 224, 0.72);
+      transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease;
+      padding: 0;
+      outline: none;
+    }
+
+    .num-btn:hover {
+      filter: brightness(1.07);
+      transform: translateY(-1px);
+    }
+
+    .num-btn:active, .num-btn.pressed {
+      transform: translateY(4px);
+      box-shadow:
+        0 1px 0 #8a470c,
+        0 2px 4px rgba(34, 14, 2, 0.35),
+        inset 0 2px 4px rgba(255, 250, 224, 0.5);
+    }
+
+    .num-btn-zero {
+      grid-column: span 2;
+    }
+
+    .num-btn-back {
+      background: linear-gradient(155deg, #f2846b 0%, #d9563c 58%, #b33822 100%);
+      border-color: #ffc2b3;
+      color: #fff5f0;
+      box-shadow:
+        0 5px 0 #7a2112,
+        0 7px 12px rgba(34, 14, 2, 0.4),
+        inset 0 2px 4px rgba(255, 220, 210, 0.55);
+    }
+
+    .num-btn-back:active, .num-btn-back.pressed {
+      box-shadow:
+        0 1px 0 #7a2112,
+        0 2px 4px rgba(34, 14, 2, 0.35);
+    }
+
+    .num-btn-back svg {
+      width: 54%;
+      height: 54%;
+    }
+
+    /* =====================================================================
+       MINIMALIST FLOATING ICON CONTROLS (NEXT & SOUND)
+       ===================================================================== */
+    .icon-fab {
+      position: fixed;
+      z-index: 40;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      outline: none;
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, filter 0.2s ease;
+    }
+
+    /* Bottom-right Minimalist Next Button (Arrow) */
+    #nextBtn {
+      right: clamp(16px, 2.5vw, 32px);
+      bottom: clamp(16px, 2.5vh, 30px);
+      width: clamp(58px, 7.6vmin, 76px);
+      height: clamp(58px, 7.6vmin, 76px);
+      background: linear-gradient(145deg, rgba(255, 214, 102, 0.92) 0%, rgba(235, 142, 42, 0.92) 60%, rgba(188, 92, 20, 0.94) 100%);
+      border: 3.5px solid rgba(255, 242, 198, 0.92);
+      box-shadow:
+        0 6px 0 rgba(120, 54, 10, 0.85),
+        0 12px 24px rgba(48, 22, 6, 0.4),
+        inset 0 3px 6px rgba(255, 250, 224, 0.75);
+      color: #562306;
+    }
+
+    #nextBtn:hover {
+      transform: scale(1.08) translateY(-2px);
+      filter: brightness(1.07);
+    }
+
+    #nextBtn:active {
+      transform: scale(0.96) translateY(3px);
+      box-shadow:
+        0 2px 0 rgba(120, 54, 10, 0.85),
+        0 5px 10px rgba(48, 22, 6, 0.35);
+    }
+
+    #nextBtn.pulse-invite {
+      animation: nextInvite 1.6s ease-in-out infinite;
+    }
+
+    @keyframes nextInvite {
+      0%, 100% {
+        transform: scale(1);
+        box-shadow:
+          0 6px 0 rgba(120, 54, 10, 0.85),
+          0 0 0 0 rgba(255, 224, 108, 0.7),
+          0 12px 24px rgba(48, 22, 6, 0.4);
+      }
+      50% {
+        transform: scale(1.09);
+        box-shadow:
+          0 6px 0 rgba(120, 54, 10, 0.85),
+          0 0 0 14px rgba(255, 224, 108, 0),
+          0 14px 28px rgba(48, 22, 6, 0.45);
+      }
+    }
+
+    #nextBtn svg {
+      width: 52%;
+      height: 52%;
+    }
+
+    /* Top-right Subtle Sound Toggle Button */
+    #soundBtn {
+      top: clamp(14px, 2.2vh, 26px);
+      right: clamp(16px, 2.5vw, 30px);
+      width: clamp(44px, 5.8vmin, 54px);
+      height: clamp(44px, 5.8vmin, 54px);
+      background: linear-gradient(145deg, rgba(164, 98, 48, 0.78), rgba(102, 52, 20, 0.82));
+      border: 2.5px solid rgba(255, 222, 162, 0.72);
+      box-shadow:
+        0 6px 14px rgba(42, 18, 4, 0.32),
+        inset 0 2px 4px rgba(255, 232, 188, 0.4);
+      color: #fff4d2;
+    }
+
+    #soundBtn:hover {
+      transform: scale(1.08);
+      filter: brightness(1.1);
+    }
+
+    #soundBtn:active {
+      transform: scale(0.95);
+    }
+
+    #soundBtn svg {
+      width: 54%;
+      height: 54%;
+    }
+  </style>
+</head>
+<body>
+  <!-- Living Animated Riverside Watermill Bakery World -->
+  <canvas id="bgCanvas"></canvas>
+
+  <!-- Centered Interactive Puzzle Stage -->
+  <main id="stage">
+    <section id="boardFrame" aria-label="3x3">
+      <div id="levelGems"></div>
+      <div id="gridWrap">
+        <div id="puzzleGrid"></div>
+      </div>
+    </section>
+
+    <aside id="numpadPanel" aria-label="0-9">
+      <div id="numpadGrid"></div>
+    </aside>
+  </main>
+
+  <!-- Foreground Celebration & Sparkle Particles -->
+  <canvas id="fxCanvas"></canvas>
+
+  <!-- Minimalist Top-Right Sound Toggle -->
+  <button id="soundBtn" class="icon-fab" type="button" aria-label="Audio">
+    <svg id="soundIconOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" />
+      <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+      <path d="M19 5a9.5 9.5 0 0 1 0 14" />
+    </svg>
+    <svg id="soundIconOff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" />
+      <line x1="22" y1="9" x2="16" y2="15" />
+      <line x1="16" y1="9" x2="22" y2="15" />
+    </svg>
+  </button>
+
+  <!-- Minimalist Bottom-Right Next Button -->
+  <button id="nextBtn" class="icon-fab" type="button" aria-label="Next">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="4" y1="12" x2="19" y2="12" />
+      <polyline points="13 6 19 12 13 18" />
+    </svg>
+  </button>
+
+  <script>
+    "use strict";
+
+    /* =====================================================================
+       1. EXACT PUZZLE DATA SEQUENCE (LEVEL 0 SAMPLE -> LEVEL 8)
+       Grid layout:
+         [ ×  ] [ c1 ] [ c2 ]
+         [ r1 ] [p11 ] [p12 ]
+         [ r2 ] [p21 ] [p22 ]
+       ===================================================================== */
+    const PUZZLES = [
+      // Level 0: Interactive Visual Sample (all cells filled)
+      {
+        isSample: true,
+        values: { c1: 4, c2: 7, r1: 3, r2: 5, p11: 12, p12: 21, p21: 20, p22: 35 },
+        given: ["c1", "c2", "r1", "r2", "p11", "p12", "p21", "p22"],
+        palette: ["#ffd84d", "#ff8b4a", "#4be3b5", "#ff6ea8"]
+      },
+      // Level 1
+      {
+        values: { c1: 8, c2: 6, r1: 9, r2: 2, p11: 72, p12: 54, p21: 16, p22: 12 },
+        given: ["c1", "r1", "p12", "p22"],
+        palette: ["#ffe055", "#ff7f4d", "#4ae0a0", "#68c7ff"]
+      },
+      // Level 2
+      {
+        values: { c1: 2, c2: 5, r1: 7, r2: 3, p11: 14, p12: 35, p21: 6, p22: 15 },
+        given: ["c1", "p12", "p21", "p22"],
+        palette: ["#ff99c8", "#ffd166", "#56e39f", "#7bdff2"]
+      },
+      // Level 3
+      {
+        values: { c1: 9, c2: 6, r1: 8, r2: 2, p11: 72, p12: 48, p21: 18, p22: 12 },
+        given: ["c1", "p12", "r2", "p22"],
+        palette: ["#ffbe0b", "#fb5607", "#ff006e", "#3a86ff"]
+      },
+      // Level 4
+      {
+        values: { c1: 5, c2: 3, r1: 9, r2: 6, p11: 45, p12: 27, p21: 30, p22: 18 },
+        given: ["c1", "p11", "p21", "p22"],
+        palette: ["#f9c74f", "#90be6d", "#43aa8b", "#f8961e"]
+      },
+      // Level 5
+      {
+        values: { c1: 5, c2: 7, r1: 8, r2: 13, p11: 40, p12: 56, p21: 65, p22: 91 },
+        given: ["c1", "p12", "p21", "p22"],
+        palette: ["#ff70a6", "#ff9770", "#ffd670", "#70d6ff"]
+      },
+      // Level 6
+      {
+        values: { c1: 3, c2: 4, r1: 12, r2: 8, p11: 36, p12: 48, p21: 24, p22: 32 },
+        given: ["c1", "p12", "p21", "p22"],
+        palette: ["#72efdd", "#56cfe1", "#ffd166", "#ff6b6b"]
+      },
+      // Level 7
+      {
+        values: { c1: 4, c2: 6, r1: 15, r2: 9, p11: 60, p12: 90, p21: 36, p22: 54 },
+        given: ["c1", "p12", "p21", "p22"],
+        palette: ["#ffe66d", "#ff6b6b", "#4ecdc4", "#c77dff"]
+      },
+      // Level 8
+      {
+        values: { c1: 5, c2: 6, r1: 14, r2: 10, p11: 70, p12: 84, p21: 50, p22: 60 },
+        given: ["c1", "p12", "p21", "p22"],
+        palette: ["#ffd700", "#ff5e7e", "#38e8b0", "#59bfff", "#ff9f43"]
+      }
+    ];
+
+    const GRID_ORDER = ["op", "c1", "c2", "r1", "p11", "p12", "r2", "p21", "p22"];
+    const CELL_META = {
+      op:  { row: 0, col: 0, type: "op" },
+      c1:  { row: 0, col: 1, type: "factor" },
+      c2:  { row: 0, col: 2, type: "factor" },
+      r1:  { row: 1, col: 0, type: "factor" },
+      p11: { row: 1, col: 1, type: "product", rowKey: "r1", colKey: "c1", alt: false },
+      p12: { row: 1, col: 2, type: "product", rowKey: "r1", colKey: "c2", alt: true },
+      r2:  { row: 2, col: 0, type: "factor" },
+      p21: { row: 2, col: 1, type: "product", rowKey: "r2", colKey: "c1", alt: true },
+      p22: { row: 2, col: 2, type: "product", rowKey: "r2", colKey: "c2", alt: false }
+    };
+
+    /* =====================================================================
+       2. SYNTHESIZED WEB AUDIO ENGINE (MARIMBA, KALIMBA, BOING, FANFARE)
+       ===================================================================== */
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.unlocked = false;
+      }
+
+      unlock() {
+        if (this.muted) return;
+        try {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            this.ctx = new AudioCtx();
+          }
+          if (this.ctx.state === "suspended") {
+            this.ctx.resume();
+          }
+          this.unlocked = true;
+        } catch (err) {
+          // Graceful fallback if audio is blocked
+        }
+      }
+
+      toggleMute() {
+        this.muted = !this.muted;
+        if (!this.muted) {
+          this.unlock();
+          this.playTap(523.25);
+        }
+        return this.muted;
+      }
+
+      playMarimba(freq, delay = 0, duration = 0.42, volume = 0.22) {
+        if (this.muted || !this.ctx || !this.unlocked) return;
+        try {
+          const now = this.ctx.currentTime + delay;
+          const osc1 = this.ctx.createOscillator();
+          const osc2 = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          const overtoneGain = this.ctx.createGain();
+
+          osc1.type = "sine";
+          osc1.frequency.setValueAtTime(freq, now);
+
+          osc2.type = "triangle";
+          osc2.frequency.setValueAtTime(freq * 4, now);
+
+          overtoneGain.gain.setValueAtTime(volume * 0.22, now);
+          overtoneGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.075);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(volume, now + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+
+          osc1.connect(gain);
+          osc2.connect(overtoneGain);
+          overtoneGain.connect(gain);
+          gain.connect(this.ctx.destination);
+
+          osc1.start(now);
+          osc2.start(now);
+          osc1.stop(now + duration + 0.03);
+          osc2.stop(now + duration + 0.03);
+        } catch (err) {
+          // Ignore transient audio errors
+        }
+      }
+
+      playTap(freq = 392) {
+        this.playMarimba(freq, 0, 0.14, 0.12);
+      }
+
+      playCorrect(stepIndex = 0) {
+        const scale = [523.25, 587.33, 659.25, 783.99, 880.0];
+        const base = scale[stepIndex % scale.length];
+        this.playMarimba(base, 0, 0.36, 0.22);
+        this.playMarimba(base * 1.25, 0.08, 0.42, 0.2);
+      }
+
+      playWrong() {
+        if (this.muted || !this.ctx || !this.unlocked) return;
+        try {
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(240, now);
+          osc.frequency.exponentialRampToValueAtTime(148, now + 0.14);
+          osc.frequency.exponentialRampToValueAtTime(192, now + 0.26);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.2, now + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.32);
+        } catch (err) {}
+      }
+
+      playLevelComplete(isFinale = false) {
+        const notes = isFinale
+          ? [523.25, 659.25, 783.99, 1046.5, 880.0, 1046.5, 1318.5]
+          : [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((n, i) => {
+          this.playMarimba(n, i * 0.1, 0.65, 0.22);
+        });
+      }
+
+      playTransition() {
+        this.playMarimba(440, 0, 0.2, 0.12);
+        this.playMarimba(587.33, 0.07, 0.26, 0.14);
+      }
+    }
+
+    /* =====================================================================
+       3. SUNNY RIVERSIDE WATERMILL BAKERY LIVING CANVAS SCENE
+       Draws:
+         - Golden-hour sky, sunbeams, drifting clouds
+         - Sunlit hills, cozy wooden bakery cottage with chimney smoke
+         - Swaying pine & birch trees, wildflowers
+         - Animated sparkling river, ripples, lily pads, jumping fish
+         - Turning wooden watermill wheel (boosts speed on celebration!)
+         - Expressive Beaver Baker (left) & playful River Otter in basket (right)
+         - Butterflies, drifting golden pollen, and foreground FX particles
+       ===================================================================== */
+    class SceneRenderer {
+      constructor(bgCanvas, fxCanvas) {
+        this.bg = bgCanvas;
+        this.fx = fxCanvas;
+        this.ctx = bgCanvas.getContext("2d");
+        this.fxCtx = fxCanvas.getContext("2d");
+
+        this.w = window.innerWidth;
+        this.h = window.innerHeight;
+        this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        this.time = 0;
+        this.lastFrame = 0;
+
+        // Watermill wheel state
+        this.wheelAngle = 0;
+        this.wheelSpeed = 0.55;
+        this.wheelBoost = 0;
+
+        // Character reaction states: 'idle' | 'curious' | 'happy' | 'oops' | 'celebrate' | 'finale'
+        this.charState = "idle";
+        this.charTimer = 0;
+        this.blinkTimer = 2.8;
+        this.isBlinking = false;
+
+        // Ambient actors
+        this.clouds = [];
+        this.pollen = [];
+        this.butterflies = [];
+        this.smoke = [];
+        this.fish = [];
+        this.fxParticles = [];
+        this.wheelDrops = [];
+        this.finaleTimer = 0;
+
+        this.initAmbient();
+        this.resize();
+      }
+
+      initAmbient() {
+        this.clouds = [
+          { x: 0.12, y: 0.12, s: 1.05, v: 0.0065 },
+          { x: 0.45, y: 0.08, s: 0.82, v: 0.0048 },
+          { x: 0.78, y: 0.15, s: 1.15, v: 0.0056 },
+          { x: 0.96, y: 0.09, s: 0.72, v: 0.0042 }
+        ];
+
+        for (let i = 0; i < 34; i++) {
+          this.pollen.push({
+            x: Math.random(),
+            y: Math.random() * 0.82,
+            r: 1.5 + Math.random() * 2.8,
+            vx: 0.006 + Math.random() * 0.01,
+            phase: Math.random() * Math.PI * 2,
+            alpha: 0.35 + Math.random() * 0.5
+          });
+        }
+
+        const bColors = [
+          ["#ff9f43", "#ffe082"],
+          ["#ff6b9d", "#ffd0e2"],
+          ["#48dbfb", "#c7f5ff"]
+        ];
+        for (let i = 0; i < 3; i++) {
+          this.butterflies.push({
+            x: 0.15 + i * 0.34,
+            y: 0.25 + (i % 2) * 0.18,
+            vx: (i % 2 === 0 ? 1 : -1) * (0.018 + i * 0.005),
+            phase: Math.random() * Math.PI * 2,
+            colors: bColors[i],
+            scale: 0.78 + i * 0.12
+          });
+        }
+
+        for (let i = 0; i < 7; i++) {
+          this.smoke.push({
+            offset: i / 7,
+            wobble: Math.random() * Math.PI * 2
+          });
+        }
+      }
+
+      resize() {
+        this.w = window.innerWidth;
+        this.h = window.innerHeight;
+        this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        [this.bg, this.fx].forEach(c => {
+          c.width = Math.floor(this.w * this.dpr);
+          c.height = Math.floor(this.h * this.dpr);
+          c.style.width = this.w + "px";
+          c.style.height = this.h + "px";
+        });
+
+        this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        this.fxCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      }
+
+      setCharacterReaction(state, duration = 1.4) {
+        this.charState = state;
+        this.charTimer = duration;
+        if (state === "happy" || state === "celebrate" || state === "finale") {
+          this.wheelBoost = state === "happy" ? 1.8 : 4.2;
+        }
+        if (state === "celebrate" || state === "finale") {
+          this.spawnJumpingFish(state === "finale" ? 4 : 2);
+        }
+      }
+
+      spawnJumpingFish(count = 1) {
+        for (let i = 0; i < count; i++) {
+          this.fish.push({
+            x: this.w * (0.28 + Math.random() * 0.44),
+            progress: -i * 0.25,
+            dir: Math.random() < 0.5 ? 1 : -1,
+            height: this.h * (0.075 + Math.random() * 0.045),
+            color: i % 2 === 0 ? "#ff9248" : "#56d6f5"
+          });
+        }
+      }
+
+      // Burst of flowers, golden stars, berries & bubbles at (x, y)
+      spawnBurst(x, y, count = 24, palette = ["#ffd84d", "#ff7f4d", "#4ae0a0", "#ff7eb6"]) {
+        const shapes = ["star", "petal", "berry", "bubble"];
+        for (let i = 0; i < count; i++) {
+          const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+          const speed = 110 + Math.random() * 240;
+          this.fxParticles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 90,
+            gravity: 340,
+            size: 6 + Math.random() * 8,
+            rot: Math.random() * Math.PI * 2,
+            vRot: (Math.random() - 0.5) * 8,
+            life: 0.9 + Math.random() * 0.65,
+            maxLife: 1.55,
+            color: palette[i % palette.length],
+            shape: shapes[i % shapes.length]
+          });
+        }
+      }
+
+      spawnCelebrationFountain(palette) {
+        const leftX = this.w * 0.16;
+        const rightX = this.w * 0.84;
+        const baseY = this.h * 0.72;
+        this.spawnBurst(leftX, baseY, 26, palette);
+        this.spawnBurst(rightX, baseY, 26, palette);
+        this.spawnBurst(this.w * 0.5, this.h * 0.35, 34, palette);
+      }
+
+      update(dt) {
+        this.time += dt;
+
+        // Character blink
+        this.blinkTimer -= dt;
+        if (this.blinkTimer <= 0) {
+          if (this.isBlinking) {
+            this.isBlinking = false;
+            this.blinkTimer = 2.4 + Math.random() * 2.8;
+          } else {
+            this.isBlinking = true;
+            this.blinkTimer = 0.13;
+          }
+        }
+
+        // Character state countdown (except continuous finale)
+        if (this.charState !== "idle" && this.charState !== "curious" && this.charState !== "finale") {
+          this.charTimer -= dt;
+          if (this.charTimer <= 0) {
+            this.charState = "idle";
+          }
+        }
+
+        // Continuous finale fireworks
+        if (this.charState === "finale") {
+          this.finaleTimer -= dt;
+          if (this.finaleTimer <= 0) {
+            this.finaleTimer = 0.75;
+            const palette = PUZZLES[8].palette;
+            this.spawnBurst(
+              this.w * (0.14 + Math.random() * 0.72),
+              this.h * (0.16 + Math.random() * 0.42),
+              22,
+              palette
+            );
+            if (Math.random() < 0.45) this.spawnJumpingFish(1);
+          }
+        }
+
+        // Watermill wheel rotation
+        this.wheelBoost = Math.max(0, this.wheelBoost - dt * 1.15);
+        const currentWheelSpeed = this.wheelSpeed + this.wheelBoost;
+        this.wheelAngle += currentWheelSpeed * dt;
+
+        // Water droplets splashing off watermill wheel
+        if (Math.random() < (this.wheelBoost > 0.3 ? 0.65 : 0.18)) {
+          const wx = this.w * 0.19;
+          const wy = this.h * 0.82;
+          this.wheelDrops.push({
+            x: wx + (Math.random() - 0.5) * 32,
+            y: wy,
+            vx: 25 + Math.random() * 55,
+            vy: -45 - Math.random() * (this.wheelBoost > 0.3 ? 95 : 40),
+            r: 2 + Math.random() * 3.5,
+            life: 0.75,
+            gold: this.wheelBoost > 0.5 && Math.random() < 0.45
+          });
+        }
+
+        for (let i = this.wheelDrops.length - 1; i >= 0; i--) {
+          const d = this.wheelDrops[i];
+          d.x += d.vx * dt;
+          d.y += d.vy * dt;
+          d.vy += 220 * dt;
+          d.life -= dt;
+          if (d.life <= 0) this.wheelDrops.splice(i, 1);
+        }
+
+        // Clouds
+        for (const c of this.clouds) {
+          c.x += c.v * dt;
+          if (c.x > 1.18) c.x = -0.18;
+        }
+
+        // Pollen
+        for (const p of this.pollen) {
+          p.x += p.vx * dt;
+          p.y += Math.sin(this.time * 1.4 + p.phase) * 0.008 * dt;
+          if (p.x > 1.05) {
+            p.x = -0.05;
+            p.y = Math.random() * 0.78;
+          }
+        }
+
+        // Butterflies
+        for (const b of this.butterflies) {
+          b.x += b.vx * dt;
+          b.y += Math.sin(this.time * 3.2 + b.phase) * 0.03 * dt;
+          if (b.x > 1.08) b.x = -0.08;
+          if (b.x < -0.08) b.x = 1.08;
+        }
+
+        // Occasional ambient fish jump
+        if (this.fish.length === 0 && Math.random() < dt * 0.12) {
+          this.spawnJumpingFish(1);
+        }
+
+        for (let i = this.fish.length - 1; i >= 0; i--) {
+          const f = this.fish[i];
+          f.progress += dt * 0.85;
+          if (f.progress > 1.15) this.fish.splice(i, 1);
+        }
+
+        // Foreground FX particles
+        for (let i = this.fxParticles.length - 1; i >= 0; i--) {
+          const p = this.fxParticles[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += p.gravity * dt;
+          p.vx *= 0.985;
+          p.rot += p.vRot * dt;
+          p.life -= dt;
+          if (p.life <= 0) this.fxParticles.splice(i, 1);
+        }
+      }
+
+      draw() {
+        const ctx = this.ctx;
+        const w = this.w;
+        const h = this.h;
+        ctx.clearRect(0, 0, w, h);
+
+        this.drawSkyAndSun(ctx, w, h);
+        this.drawClouds(ctx, w, h);
+        this.drawHillsAndTrees(ctx, w, h);
+        this.drawBakeryMillHouse(ctx, w, h);
+        this.drawRiver(ctx, w, h);
+        this.drawWatermillWheel(ctx, w, h);
+        this.drawForegroundBanks(ctx, w, h);
+        this.drawBeaverBaker(ctx, w, h);
+        this.drawRiverOtter(ctx, w, h);
+        this.drawButterfliesAndPollen(ctx, w, h);
+
+        this.drawFxParticles();
+      }
+
+      drawSkyAndSun(ctx, w, h) {
+        const sky = ctx.createLinearGradient(0, 0, 0, h * 0.78);
+        sky.addColorStop(0, "#5eb8e8");
+        sky.addColorStop(0.38, "#9ad8eb");
+        sky.addColorStop(0.72, "#ffe19e");
+        sky.addColorStop(1, "#ffba75");
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h);
+
+        // Warm golden sun
+        const sunX = w * 0.78;
+        const sunY = h * 0.19;
+        const sunR = Math.min(w, h) * 0.085;
+
+        // Rotating soft sunbeams
+        ctx.save();
+        ctx.translate(sunX, sunY);
+        ctx.rotate(this.time * 0.04);
+        for (let i = 0; i < 12; i++) {
+          ctx.rotate((Math.PI * 2) / 12);
+          const rayGrad = ctx.createLinearGradient(0, 0, sunR * 3.8, 0);
+          rayGrad.addColorStop(0, "rgba(255, 246, 186, 0.24)");
+          rayGrad.addColorStop(1, "rgba(255, 246, 186, 0)");
+          ctx.fillStyle = rayGrad;
+          ctx.beginPath();
+          ctx.moveTo(0, -sunR * 0.25);
+          ctx.lineTo(sunR * 3.8, -sunR * 0.75);
+          ctx.lineTo(sunR * 3.8, sunR * 0.75);
+          ctx.lineTo(0, sunR * 0.25);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+
+        const sunGlow = ctx.createRadialGradient(sunX, sunY, sunR * 0.3, sunX, sunY, sunR * 2.4);
+        sunGlow.addColorStop(0, "rgba(255, 252, 214, 1)");
+        sunGlow.addColorStop(0.35, "rgba(255, 232, 134, 0.85)");
+        sunGlow.addColorStop(1, "rgba(255, 210, 110, 0)");
+        ctx.fillStyle = sunGlow;
+        ctx.beginPath();
+        ctx.arc(sunX, sunY, sunR * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      drawClouds(ctx, w, h) {
+        for (const c of this.clouds) {
+          const cx = c.x * w;
+          const cy = c.y * h;
+          const s = c.s * Math.min(w, h) * 0.065;
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.fillStyle = "rgba(255, 249, 235, 0.88)";
+          ctx.beginPath();
+          ctx.arc(0, 0, s * 0.72, 0, Math.PI * 2);
+          ctx.arc(-s * 0.7, s * 0.14, s * 0.54, 0, Math.PI * 2);
+          ctx.arc(s * 0.72, s * 0.16, s * 0.58, 0, Math.PI * 2);
+          ctx.arc(s * 0.25, -s * 0.22, s * 0.52, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      drawHillsAndTrees(ctx, w, h) {
+        // Distant sunlit hills
+        ctx.fillStyle = "#8bc374";
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.68);
+        ctx.quadraticCurveTo(w * 0.22, h * 0.46, w * 0.48, h * 0.62);
+        ctx.quadraticCurveTo(w * 0.74, h * 0.44, w, h * 0.6);
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Midground lush meadow hills
+        const hillGrad = ctx.createLinearGradient(0, h * 0.52, 0, h * 0.84);
+        hillGrad.addColorStop(0, "#75bd54");
+        hillGrad.addColorStop(1, "#4e963c");
+        ctx.fillStyle = hillGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.62);
+        ctx.quadraticCurveTo(w * 0.28, h * 0.54, w * 0.55, h * 0.69);
+        ctx.quadraticCurveTo(w * 0.82, h * 0.55, w, h * 0.65);
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Swaying pine & birch trees along the sides
+        const sway = Math.sin(this.time * 1.4) * 5;
+        this.drawPineTree(ctx, w * 0.05, h * 0.64, Math.min(w, h) * 0.14, sway);
+        this.drawPineTree(ctx, w * 0.12, h * 0.61, Math.min(w, h) * 0.11, -sway * 0.8);
+        this.drawBirchTree(ctx, w * 0.91, h * 0.65, Math.min(w, h) * 0.16, sway * 1.1);
+        this.drawPineTree(ctx, w * 0.84, h * 0.62, Math.min(w, h) * 0.11, sway * 0.7);
+      }
+
+      drawPineTree(ctx, x, y, size, sway) {
+        ctx.save();
+        ctx.translate(x, y);
+        // Trunk
+        ctx.fillStyle = "#6e3f21";
+        ctx.fillRect(-size * 0.07, -size * 0.25, size * 0.14, size * 0.35);
+
+        // Layered foliage
+        const layers = [
+          { dy: -size * 0.2, w: size * 0.44, h: size * 0.42, c: "#2f7539" },
+          { dy: -size * 0.48, w: size * 0.36, h: size * 0.38, c: "#3a8c44" },
+          { dy: -size * 0.74, w: size * 0.26, h: size * 0.34, c: "#4ca650" }
+        ];
+        for (const l of layers) {
+          ctx.fillStyle = l.c;
+          ctx.beginPath();
+          ctx.moveTo(sway * 0.45, l.dy - l.h);
+          ctx.lineTo(-l.w, l.dy);
+          ctx.lineTo(l.w, l.dy);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      drawBirchTree(ctx, x, y, size, sway) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.strokeStyle = "#f2ebe1";
+        ctx.lineWidth = size * 0.09;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(0, size * 0.1);
+        ctx.quadraticCurveTo(sway * 0.3, -size * 0.4, sway * 0.6, -size * 0.8);
+        ctx.stroke();
+
+        // Birch bark dashes
+        ctx.strokeStyle = "#5d4c41";
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 4; i++) {
+          const by = -size * (0.1 + i * 0.16);
+          ctx.beginPath();
+          ctx.moveTo(-size * 0.03, by);
+          ctx.lineTo(size * 0.03, by + 1);
+          ctx.stroke();
+        }
+
+        // Leaf clusters
+        const clusters = [
+          { x: sway * 0.5 - size * 0.2, y: -size * 0.72, r: size * 0.24, c: "#67b844" },
+          { x: sway * 0.6 + size * 0.18, y: -size * 0.68, r: size * 0.22, c: "#7acc4d" },
+          { x: sway * 0.65, y: -size * 0.9, r: size * 0.26, c: "#91db5a" }
+        ];
+        for (const cl of clusters) {
+          ctx.fillStyle = cl.c;
+          ctx.beginPath();
+          ctx.arc(cl.x, cl.y, cl.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      drawBakeryMillHouse(ctx, w, h) {
+        const scale = Math.min(w, h) * 0.00115;
+        const hx = w * 0.11;
+        const hy = h * 0.73;
+
+        ctx.save();
+        ctx.translate(hx, hy);
+        ctx.scale(scale, scale);
+
+        // Chimney smoke puffs
+        for (const s of this.smoke) {
+          const p = (s.offset + this.time * 0.14) % 1;
+          const sx = 46 + Math.sin(this.time * 1.5 + s.wobble) * 14 * p + p * 26;
+          const sy = -175 - p * 120;
+          const sr = 10 + p * 22;
+          ctx.fillStyle = `rgba(255, 248, 236, ${(1 - p) * 0.52})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Brick Chimney
+        ctx.fillStyle = "#b5523b";
+        ctx.fillRect(34, -172, 26, 56);
+        ctx.fillStyle = "#8a3724";
+        ctx.fillRect(30, -178, 34, 10);
+
+        // Warm Cream & Timber Cottage Wall
+        ctx.fillStyle = "#f4dfb8";
+        ctx.beginPath();
+        ctx.roundRect(-84, -96, 168, 108, 8);
+        ctx.fill();
+        ctx.strokeStyle = "#7a441e";
+        ctx.lineWidth = 6;
+        ctx.stroke();
+
+        // Timber cross beams
+        ctx.beginPath();
+        ctx.moveTo(-84, -44);
+        ctx.lineTo(84, -44);
+        ctx.moveTo(-28, -96);
+        ctx.lineTo(-28, 12);
+        ctx.moveTo(28, -96);
+        ctx.lineTo(28, 12);
+        ctx.stroke();
+
+        // Cozy Glowing Bakery Window
+        ctx.fillStyle = "#ffe07d";
+        ctx.beginPath();
+        ctx.arc(0, -68, 22, Math.PI, 0);
+        ctx.lineTo(22, -48);
+        ctx.lineTo(-22, -48);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = "#6e3916";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        // Sloped Terracotta Shingle Roof
+        ctx.fillStyle = "#c9512b";
+        ctx.beginPath();
+        ctx.moveTo(-104, -92);
+        ctx.lineTo(0, -172);
+        ctx.lineTo(104, -92);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = "#7d2911";
+        ctx.lineWidth = 5;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      drawRiver(ctx, w, h) {
+        const riverTop = h * 0.77;
+        const riverGrad = ctx.createLinearGradient(0, riverTop, 0, h);
+        riverGrad.addColorStop(0, "#3dbbd4");
+        riverGrad.addColorStop(0.45, "#2397be");
+        riverGrad.addColorStop(1, "#166d96");
+        ctx.fillStyle = riverGrad;
+        ctx.fillRect(0, riverTop, w, h - riverTop);
+
+        // Animated sparkling water ripples
+        ctx.strokeStyle = "rgba(218, 252, 255, 0.45)";
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = "round";
+        for (let i = 0; i < 16; i++) {
+          const rx = ((i * 0.13 + this.time * 0.045) % 1.15 - 0.08) * w;
+          const ry = riverTop + 14 + (i % 4) * ((h - riverTop) * 0.22);
+          const len = 26 + (i % 3) * 18;
+          ctx.beginPath();
+          ctx.moveTo(rx, ry);
+          ctx.quadraticCurveTo(rx + len * 0.5, ry - 3, rx + len, ry);
+          ctx.stroke();
+        }
+
+        // Floating lily pads
+        const pads = [
+          { x: w * 0.34, y: riverTop + (h - riverTop) * 0.48, r: Math.min(w, h) * 0.032, flower: true },
+          { x: w * 0.64, y: riverTop + (h - riverTop) * 0.62, r: Math.min(w, h) * 0.028, flower: false },
+          { x: w * 0.72, y: riverTop + (h - riverTop) * 0.35, r: Math.min(w, h) * 0.024, flower: true }
+        ];
+        for (let i = 0; i < pads.length; i++) {
+          const p = pads[i];
+          const bob = Math.sin(this.time * 2 + i * 1.8) * 3;
+          ctx.save();
+          ctx.translate(p.x, p.y + bob);
+          ctx.scale(1, 0.48);
+          ctx.fillStyle = "#3ca857";
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.arc(0, 0, p.r, 0.25, Math.PI * 2 - 0.25);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+
+          if (p.flower) {
+            ctx.save();
+            ctx.translate(p.x + p.r * 0.15, p.y + bob - p.r * 0.2);
+            ctx.fillStyle = "#ff9ec4";
+            for (let k = 0; k < 5; k++) {
+              const a = (k * Math.PI * 2) / 5;
+              ctx.beginPath();
+              ctx.ellipse(Math.cos(a) * 5, Math.sin(a) * 3, 5, 3, a, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.fillStyle = "#ffe66d";
+            ctx.beginPath();
+            ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        // Jumping fish arcs
+        for (const f of this.fish) {
+          if (f.progress < 0 || f.progress > 1) continue;
+          const t = f.progress;
+          const arcX = f.x + (t - 0.5) * 90 * f.dir;
+          const arcY = riverTop + 10 - Math.sin(t * Math.PI) * f.height;
+          const angle = Math.atan2(-Math.cos(t * Math.PI) * f.height * Math.PI, 90 * f.dir);
+
+          ctx.save();
+          ctx.translate(arcX, arcY);
+          ctx.rotate(angle);
+          ctx.fillStyle = f.color;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 14, 7.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Tail
+          ctx.beginPath();
+          ctx.moveTo(-12, 0);
+          ctx.lineTo(-21, -7);
+          ctx.lineTo(-21, 7);
+          ctx.closePath();
+          ctx.fill();
+          // Eye
+          ctx.fillStyle = "#2b1c14";
+          ctx.beginPath();
+          ctx.arc(7, -2, 2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      drawWatermillWheel(ctx, w, h) {
+        const cx = w * 0.19;
+        const cy = h * 0.77;
+        const r = Math.min(w, h) * 0.088;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(this.wheelAngle);
+
+        // Spokes & Paddles
+        ctx.strokeStyle = "#6e3b17";
+        ctx.lineWidth = r * 0.11;
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI) / 4;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(a) * r * 1.12, Math.sin(a) * r * 1.12);
+          ctx.stroke();
+
+          // Wooden paddle blade
+          ctx.save();
+          ctx.rotate(a);
+          ctx.fillStyle = "#9b5a28";
+          ctx.fillRect(r * 0.85, -r * 0.13, r * 0.3, r * 0.26);
+          ctx.restore();
+        }
+
+        // Outer & inner wooden rims
+        ctx.strokeStyle = "#8a4b1f";
+        ctx.lineWidth = r * 0.14;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.88, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = "#c98544";
+        ctx.lineWidth = r * 0.04;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.88, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Brass hub
+        ctx.fillStyle = "#e3a93e";
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Water splashes & golden sparkles from wheel
+        for (const d of this.wheelDrops) {
+          ctx.fillStyle = d.gold
+            ? `rgba(255, 232, 112, ${d.life})`
+            : `rgba(218, 250, 255, ${d.life * 0.9})`;
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      drawForegroundBanks(ctx, w, h) {
+        // Left grassy riverside bank
+        const leftBank = ctx.createLinearGradient(0, h * 0.72, 0, h);
+        leftBank.addColorStop(0, "#6dc24b");
+        leftBank.addColorStop(1, "#3b8732");
+        ctx.fillStyle = leftBank;
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.74);
+        ctx.quadraticCurveTo(w * 0.14, h * 0.72, w * 0.26, h * 0.87);
+        ctx.quadraticCurveTo(w * 0.2, h * 0.96, 0, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Right grassy riverside bank
+        const rightBank = ctx.createLinearGradient(0, h * 0.72, 0, h);
+        rightBank.addColorStop(0, "#6dc24b");
+        rightBank.addColorStop(1, "#3b8732");
+        ctx.fillStyle = rightBank;
+        ctx.beginPath();
+        ctx.moveTo(w, h * 0.73);
+        ctx.quadraticCurveTo(w * 0.84, h * 0.72, w * 0.74, h * 0.88);
+        ctx.quadraticCurveTo(w * 0.82, h * 0.96, w, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Tiny colorful riverside wildflowers
+        const flowers = [
+          { x: w * 0.04, y: h * 0.86, c: "#ffe36e" },
+          { x: w * 0.16, y: h * 0.88, c: "#ff8ab8" },
+          { x: w * 0.21, y: h * 0.92, c: "#ffffff" },
+          { x: w * 0.81, y: h * 0.89, c: "#ffe36e" },
+          { x: w * 0.93, y: h * 0.85, c: "#ff8ab8" }
+        ];
+        for (const fl of flowers) {
+          ctx.fillStyle = fl.c;
+          for (let k = 0; k < 5; k++) {
+            const a = (k * Math.PI * 2) / 5 + this.time * 0.3;
+            ctx.beginPath();
+            ctx.arc(fl.x + Math.cos(a) * 4.5, fl.y + Math.sin(a) * 4.5, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = "#f29d26";
+          ctx.beginPath();
+          ctx.arc(fl.x, fl.y, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      /* ===================================================================
+         CHARACTER 1: CHEERFUL BEAVER BAKER (LEFT SIDE)
+         With colorful neckerchief & wooden bakery paddle with a warm bun
+         =================================================================== */
+      drawBeaverBaker(ctx, w, h) {
+        const isNarrow = w < 780;
+        const bx = isNarrow ? w * 0.11 : w * 0.115;
+        const by = isNarrow ? h * 0.89 : h * 0.79;
+        const scale = Math.min(w, h) * (isNarrow ? 0.00105 : 0.00142);
+
+        let bounceY = Math.sin(this.time * 2.6) * 3;
+        let tilt = Math.sin(this.time * 1.4) * 0.03;
+        let armWave = Math.sin(this.time * 2.4) * 0.12;
+        let paddleLift = 0;
+
+        if (this.charState === "curious") {
+          tilt = 0.12;
+          bounceY = -4;
+        } else if (this.charState === "happy") {
+          bounceY = -Math.abs(Math.sin(this.time * 12)) * 28;
+          tilt = Math.sin(this.time * 12) * 0.14;
+          armWave = -0.65 + Math.sin(this.time * 16) * 0.3;
+          paddleLift = -20;
+        } else if (this.charState === "oops") {
+          tilt = Math.sin(this.time * 16) * 0.18;
+          armWave = 0.45;
+        } else if (this.charState === "celebrate" || this.charState === "finale") {
+          bounceY = -Math.abs(Math.sin(this.time * 10)) * 34;
+          tilt = Math.sin(this.time * 8) * 0.2;
+          armWave = -0.85 + Math.sin(this.time * 14) * 0.35;
+          paddleLift = -28;
+        }
+
+        ctx.save();
+        ctx.translate(bx, by + bounceY);
+        ctx.scale(scale, scale);
+        ctx.rotate(tilt);
+
+        // Ground shadow
+        ctx.fillStyle = "rgba(32, 58, 22, 0.28)";
+        ctx.beginPath();
+        ctx.ellipse(0, 62 - bounceY * 0.4, 52, 13, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Flat woven-texture Beaver Tail
+        ctx.save();
+        ctx.translate(-34, 34);
+        ctx.rotate(-0.4 + Math.sin(this.time * 4) * 0.12);
+        ctx.fillStyle = "#5c3924";
+        ctx.beginPath();
+        ctx.ellipse(-26, 6, 36, 17, -0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#3e2415";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.restore();
+
+        // Chubby Warm Brown Body
+        ctx.fillStyle = "#9e5c32";
+        ctx.beginPath();
+        ctx.ellipse(0, 12, 46, 52, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cream Belly Patch
+        ctx.fillStyle = "#e6bc8a";
+        ctx.beginPath();
+        ctx.ellipse(4, 20, 29, 34, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Feet
+        ctx.fillStyle = "#6e3d1e";
+        ctx.beginPath();
+        ctx.ellipse(-20, 58, 17, 9, -0.1, 0, Math.PI * 2);
+        ctx.ellipse(22, 58, 17, 9, 0.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Colorful Red/Gold Baker's Neckerchief
+        ctx.fillStyle = "#e84a3c";
+        ctx.beginPath();
+        ctx.moveTo(-36, -18);
+        ctx.quadraticCurveTo(0, -4, 36, -18);
+        ctx.lineTo(14, 14);
+        ctx.lineTo(-10, 10);
+        ctx.closePath();
+        ctx.fill();
+        // Polka dots on neckerchief
+        ctx.fillStyle = "#ffe169";
+        ctx.beginPath();
+        ctx.arc(-8, -4, 3.5, 0, Math.PI * 2);
+        ctx.arc(8, -2, 3.5, 0, Math.PI * 2);
+        ctx.arc(2, 6, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Head
+        ctx.fillStyle = "#a86438";
+        ctx.beginPath();
+        ctx.arc(0, -46, 39, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Round Ears
+        ctx.fillStyle = "#8c4e27";
+        ctx.beginPath();
+        ctx.arc(-30, -72, 12, 0, Math.PI * 2);
+        ctx.arc(30, -72, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#e5b085";
+        ctx.beginPath();
+        ctx.arc(-30, -72, 6.5, 0, Math.PI * 2);
+        ctx.arc(30, -72, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cozy Cream Baker's Hat
+        ctx.fillStyle = "#fff9eb";
+        ctx.beginPath();
+        ctx.arc(-14, -92, 17, 0, Math.PI * 2);
+        ctx.arc(14, -92, 17, 0, Math.PI * 2);
+        ctx.arc(0, -99, 20, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#f2e2c2";
+        ctx.beginPath();
+        ctx.roundRect(-24, -84, 48, 13, 5);
+        ctx.fill();
+
+        // Cheeks & Muzzle
+        ctx.fillStyle = "#f0c99e";
+        ctx.beginPath();
+        ctx.ellipse(-10, -34, 14, 11, 0, 0, Math.PI * 2);
+        ctx.ellipse(10, -34, 14, 11, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rosy blush
+        ctx.fillStyle = "rgba(255, 118, 118, 0.38)";
+        ctx.beginPath();
+        ctx.ellipse(-24, -36, 7.5, 5, 0, 0, Math.PI * 2);
+        ctx.ellipse(24, -36, 7.5, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cute Beaver Buck Teeth
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.roundRect(-7, -26, 6.5, 10, 2);
+        ctx.roundRect(0.5, -26, 6.5, 10, 2);
+        ctx.fill();
+
+        // Shiny Dark Nose
+        ctx.fillStyle = "#3a2013";
+        ctx.beginPath();
+        ctx.ellipse(0, -41, 8.5, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Eyes (blinking or expressive)
+        if (this.isBlinking) {
+          ctx.strokeStyle = "#2b160c";
+          ctx.lineWidth = 3.2;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(-20, -52);
+          ctx.lineTo(-10, -52);
+          ctx.moveTo(10, -52);
+          ctx.lineTo(20, -52);
+          ctx.stroke();
+        } else if (this.charState === "happy" || this.charState === "celebrate" || this.charState === "finale") {
+          // Joyful curved smiling eyes
+          ctx.strokeStyle = "#2b160c";
+          ctx.lineWidth = 3.5;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.arc(-15, -50, 6.5, Math.PI * 1.1, Math.PI * 1.9);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(15, -50, 6.5, Math.PI * 1.1, Math.PI * 1.9);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = "#2b160c";
+          ctx.beginPath();
+          ctx.arc(-15, -52, 5.5, 0, Math.PI * 2);
+          ctx.arc(15, -52, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath();
+          ctx.arc(-13.5, -54, 2, 0, Math.PI * 2);
+          ctx.arc(16.5, -54, 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Right Paw holding Wooden Bakery Paddle + Golden Loaf
+        ctx.save();
+        ctx.translate(38, 4 + paddleLift * 0.4);
+        ctx.rotate(armWave);
+
+        // Wooden Paddle
+        ctx.fillStyle = "#d49550";
+        ctx.strokeStyle = "#7a4419";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(4, -8, 48, 10, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(52, -3, 24, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Warm Crusty Golden Loaf on Paddle
+        ctx.fillStyle = "#e89835";
+        ctx.beginPath();
+        ctx.ellipse(52, -8, 17, 11, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#a85a14";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(44, -14);
+        ctx.lineTo(48, -6);
+        ctx.moveTo(54, -15);
+        ctx.lineTo(58, -7);
+        ctx.stroke();
+
+        // Paw gripping paddle
+        ctx.fillStyle = "#8c4e27";
+        ctx.beginPath();
+        ctx.ellipse(8, -2, 12, 9, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Left Paw (scratches head on oops!)
+        ctx.save();
+        if (this.charState === "oops") {
+          ctx.translate(-34, -46);
+          ctx.rotate(-0.6 + Math.sin(this.time * 18) * 0.25);
+        } else {
+          ctx.translate(-38, 8);
+          ctx.rotate(-armWave * 0.8);
+        }
+        ctx.fillStyle = "#8c4e27";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 12, 9, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.restore();
+      }
+
+      /* ===================================================================
+         CHARACTER 2: PLAYFUL RIVER OTTER IN BERRY/BUN BASKET (RIGHT SIDE)
+         =================================================================== */
+      drawRiverOtter(ctx, w, h) {
+        const isNarrow = w < 780;
+        const ox = isNarrow ? w * 0.88 : w * 0.885;
+        const oy = isNarrow ? h * 0.89 : h * 0.80;
+        const scale = Math.min(w, h) * (isNarrow ? 0.00105 : 0.00142);
+
+        let peekY = Math.sin(this.time * 2.9 + 1.2) * 3.5;
+        let headTilt = Math.sin(this.time * 1.7) * 0.05;
+        let pawClap = 0;
+
+        if (this.charState === "curious") {
+          headTilt = -0.16;
+          peekY = -8;
+        } else if (this.charState === "happy") {
+          peekY = -14 - Math.abs(Math.sin(this.time * 13)) * 22;
+          headTilt = Math.sin(this.time * 13) * 0.14;
+          pawClap = Math.abs(Math.sin(this.time * 16));
+        } else if (this.charState === "oops") {
+          peekY = 8;
+          headTilt = Math.sin(this.time * 15) * 0.2;
+        } else if (this.charState === "celebrate" || this.charState === "finale") {
+          peekY = -16 - Math.abs(Math.sin(this.time * 11)) * 28;
+          headTilt = Math.sin(this.time * 9) * 0.22;
+          pawClap = Math.abs(Math.sin(this.time * 15));
+        }
+
+        ctx.save();
+        ctx.translate(ox, oy);
+        ctx.scale(scale, scale);
+
+        // Ground shadow
+        ctx.fillStyle = "rgba(32, 58, 22, 0.28)";
+        ctx.beginPath();
+        ctx.ellipse(0, 52, 58, 14, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Back rim of basket
+        ctx.fillStyle = "#8a5022";
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 56, 16, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Otter peeking up from basket
+        ctx.save();
+        ctx.translate(0, peekY);
+        ctx.rotate(headTilt);
+
+        // Sleek Otter Body / Shoulders
+        ctx.fillStyle = "#7b533b";
+        ctx.beginPath();
+        ctx.ellipse(0, 6, 36, 36, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Soft Cream Chest
+        ctx.fillStyle = "#ebd1b0";
+        ctx.beginPath();
+        ctx.ellipse(0, 12, 22, 24, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Otter Head
+        ctx.fillStyle = "#875c42";
+        ctx.beginPath();
+        ctx.ellipse(0, -34, 36, 31, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cute Small Otter Ears
+        ctx.fillStyle = "#6e4730";
+        ctx.beginPath();
+        ctx.arc(-28, -50, 9.5, 0, Math.PI * 2);
+        ctx.arc(28, -50, 9.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cream Face Mask & Whiskers
+        ctx.fillStyle = "#f2dec4";
+        ctx.beginPath();
+        ctx.ellipse(0, -25, 24, 17, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rosy Cheeks
+        ctx.fillStyle = "rgba(255, 130, 130, 0.35)";
+        ctx.beginPath();
+        ctx.ellipse(-20, -24, 6.5, 4.5, 0, 0, Math.PI * 2);
+        ctx.ellipse(20, -24, 6.5, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Whiskers
+        ctx.strokeStyle = "#4d3121";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(-18, -24); ctx.lineTo(-36, -27);
+        ctx.moveTo(-18, -20); ctx.lineTo(-35, -18);
+        ctx.moveTo(18, -24);  ctx.lineTo(36, -27);
+        ctx.moveTo(18, -20);  ctx.lineTo(35, -18);
+        ctx.stroke();
+
+        // Nose & Smile
+        ctx.fillStyle = "#362015";
+        ctx.beginPath();
+        ctx.ellipse(0, -31, 7.5, 5.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = "#362015";
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        if (this.charState === "oops") {
+          ctx.arc(0, -18, 4.5, 0, Math.PI * 2);
+        } else {
+          ctx.arc(-5, -22, 5, 0.15, Math.PI - 0.15);
+          ctx.arc(5, -22, 5, 0.15, Math.PI - 0.15);
+        }
+        ctx.stroke();
+
+        // Eyes
+        if (this.isBlinking) {
+          ctx.strokeStyle = "#26150c";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(-18, -40); ctx.lineTo(-9, -40);
+          ctx.moveTo(9, -40);   ctx.lineTo(18, -40);
+          ctx.stroke();
+        } else if (this.charState === "happy" || this.charState === "celebrate" || this.charState === "finale") {
+          ctx.strokeStyle = "#26150c";
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.arc(-13, -38, 6, Math.PI * 1.1, Math.PI * 1.9);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(13, -38, 6, Math.PI * 1.1, Math.PI * 1.9);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = "#26150c";
+          ctx.beginPath();
+          ctx.arc(-13, -40, 5.2, 0, Math.PI * 2);
+          ctx.arc(13, -40, 5.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath();
+          ctx.arc(-11.5, -42, 1.9, 0, Math.PI * 2);
+          ctx.arc(14.5, -42, 1.9, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Playful Otter Paws (resting on rim or clapping!)
+        const pOffset = pawClap * 14;
+        ctx.fillStyle = "#6e4730";
+        ctx.beginPath();
+        ctx.ellipse(-26 + pOffset, 2 - pawClap * 12, 11, 8, 0.3, 0, Math.PI * 2);
+        ctx.ellipse(26 - pOffset, 2 - pawClap * 12, 11, 8, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+
+        // Berries & Golden Buns tucked inside basket rim
+        const berries = [
+          { x: -34, y: 2, r: 8, c: "#e63956" },
+          { x: -24, y: 5, r: 7, c: "#5a32a8" },
+          { x: 32, y: 1, r: 11, c: "#e89a38" },
+          { x: 20, y: 5, r: 7, c: "#e63956" }
+        ];
+        for (const b of berries) {
+          ctx.fillStyle = b.c;
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Woven Wooden Basket Front
+        ctx.fillStyle = "#c98540";
+        ctx.beginPath();
+        ctx.moveTo(-54, 4);
+        ctx.quadraticCurveTo(-48, 52, -32, 54);
+        ctx.lineTo(32, 54);
+        ctx.quadraticCurveTo(48, 52, 54, 4);
+        ctx.closePath();
+        ctx.fill();
+
+        // Basket weave stripes
+        ctx.strokeStyle = "#8a4f1d";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-51, 18); ctx.lineTo(51, 18);
+        ctx.moveTo(-47, 32); ctx.lineTo(47, 32);
+        ctx.moveTo(-40, 44); ctx.lineTo(40, 44);
+        ctx.moveTo(-24, 4);  ctx.lineTo(-18, 54);
+        ctx.moveTo(0, 4);    ctx.lineTo(0, 54);
+        ctx.moveTo(24, 4);   ctx.lineTo(18, 54);
+        ctx.stroke();
+
+        // Thick braided basket rim
+        ctx.fillStyle = "#e0a058";
+        ctx.strokeStyle = "#7a4419";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(-58, -3, 116, 13, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      drawButterfliesAndPollen(ctx, w, h) {
+        // Floating golden pollen seeds
+        for (const p of this.pollen) {
+          const px = p.x * w;
+          const py = p.y * h;
+          ctx.fillStyle = `rgba(255, 246, 178, ${p.alpha})`;
+          ctx.beginPath();
+          ctx.arc(px, py, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Fluttering butterflies
+        for (const b of this.butterflies) {
+          const bx = b.x * w;
+          const by = b.y * h;
+          const flap = Math.abs(Math.sin(this.time * 11 + b.phase));
+          const dir = b.vx >= 0 ? 1 : -1;
+
+          ctx.save();
+          ctx.translate(bx, by);
+          ctx.scale(dir * b.scale, b.scale);
+
+          ctx.fillStyle = b.colors[0];
+          ctx.beginPath();
+          ctx.ellipse(-4, -5 * flap, 8, 5 * flap + 2, -0.4, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = b.colors[1];
+          ctx.beginPath();
+          ctx.ellipse(4, -6 * flap, 9, 6 * flap + 2, 0.3, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = "#3d2518";
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 5, 1.8, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      drawFxParticles() {
+        const ctx = this.fxCtx;
+        ctx.clearRect(0, 0, this.w, this.h);
+
+        for (const p of this.fxParticles) {
+          const alpha = Math.max(0, Math.min(1, p.life / 0.5));
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.fillStyle = p.color;
+
+          if (p.shape === "star") {
+            ctx.beginPath();
+            for (let i = 0; i < 5; i++) {
+              const a = (i * Math.PI * 2) / 5 - Math.PI / 2;
+              const a2 = a + Math.PI / 5;
+              ctx.lineTo(Math.cos(a) * p.size, Math.sin(a) * p.size);
+              ctx.lineTo(Math.cos(a2) * p.size * 0.45, Math.sin(a2) * p.size * 0.45);
+            }
+            ctx.closePath();
+            ctx.fill();
+          } else if (p.shape === "petal") {
+            ctx.beginPath();
+            ctx.ellipse(0, 0, p.size * 0.9, p.size * 0.48, 0, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (p.shape === "bubble") {
+            ctx.strokeStyle = p.color;
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.arc(0, 0, p.size * 0.72, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = "rgba(255,255,255,0.6)";
+            ctx.beginPath();
+            ctx.arc(-p.size * 0.22, -p.size * 0.22, p.size * 0.2, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.beginPath();
+            ctx.arc(0, 0, p.size * 0.62, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      }
+
+      start() {
+        this.lastFrame = performance.now();
+        const loop = (now) => {
+          const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
+          this.lastFrame = now;
+          this.update(dt);
+          this.draw();
+          requestAnimationFrame(loop);
+        };
+        requestAnimationFrame(loop);
+      }
+    }
+
+    /* =====================================================================
+       4. MAIN GAME CONTROLLER
+       ===================================================================== */
+    class GameController {
+      constructor(scene, sound) {
+        this.scene = scene;
+        this.sound = sound;
+
+        this.boardFrame = document.getElementById("boardFrame");
+        this.levelGems = document.getElementById("levelGems");
+        this.puzzleGrid = document.getElementById("puzzleGrid");
+        this.numpadPanel = document.getElementById("numpadPanel");
+        this.numpadGrid = document.getElementById("numpadGrid");
+        this.nextBtn = document.getElementById("nextBtn");
+        this.soundBtn = document.getElementById("soundBtn");
+        this.soundIconOn = document.getElementById("soundIconOn");
+        this.soundIconOff = document.getElementById("soundIconOff");
+
+        this.levelIndex = 0;
+        this.completedLevels = new Set();
+        this.cells = {};
+        this.selectedKey = null;
+        this.isLevelSolved = false;
+        this.gearRotation = 0;
+
+        this.sampleTimer = null;
+        this.sampleStep = 0;
+        this.autoAdvanceTimer = null;
+        this.wrongResetTimer = null;
+
+        this.buildNumpad();
+        this.buildLevelGems();
+        this.bindEvents();
+        this.loadLevel(0, false);
+      }
+
+      buildLevelGems() {
+        this.levelGems.innerHTML = "";
+        for (let i = 0; i < PUZZLES.length; i++) {
+          const dot = document.createElement("span");
+          dot.className = "gem-dot";
+          this.levelGems.appendChild(dot);
+        }
+      }
+
+      updateLevelGems() {
+        const dots = this.levelGems.querySelectorAll(".gem-dot");
+        dots.forEach((dot, idx) => {
+          dot.classList.toggle("active", idx === this.levelIndex);
+          dot.classList.toggle("done", this.completedLevels.has(idx) && idx !== this.levelIndex);
+        });
+      }
+
+      buildNumpad() {
+        const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "back"];
+        this.numpadGrid.innerHTML = "";
+
+        for (const k of keys) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "num-btn";
+          if (k === "0") btn.classList.add("num-btn-zero");
+          if (k === "back") {
+            btn.classList.add("num-btn-back");
+            btn.innerHTML = `
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 5H9l-7 7 7 7h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/>
+                <line x1="17" y1="9" x2="11" y2="15"/>
+                <line x1="11" y1="9" x2="17" y2="15"/>
+              </svg>`;
+          } else {
+            btn.textContent = k;
+          }
+
+          btn.addEventListener("pointerdown", (e) => {
+            e.preventDefault();
+            this.sound.unlock();
+            btn.classList.add("pressed");
+            setTimeout(() => btn.classList.remove("pressed"), 120);
+            if (k === "back") {
+              this.handleBackspace();
+            } else {
+              this.handleDigitInput(k);
+            }
+          });
+
+          this.numpadGrid.appendChild(btn);
+        }
+      }
+
+      bindEvents() {
+        // Unlock audio on any first interaction
+        window.addEventListener("pointerdown", () => this.sound.unlock(), { passive: true });
+
+        // Sound toggle
+        this.soundBtn.addEventListener("click", () => {
+          const muted = this.sound.toggleMute();
+          this.soundIconOn.style.display = muted ? "none" : "block";
+          this.soundIconOff.style.display = muted ? "block" : "none";
+        });
+
+        // Minimalist Next button (always advances immediately)
+        this.nextBtn.addEventListener("click", () => {
+          this.sound.unlock();
+          this.sound.playTransition();
+          const nextIdx = (this.levelIndex + 1) % PUZZLES.length;
+          this.loadLevel(nextIdx, true);
+        });
+
+        // Keyboard input support
+        window.addEventListener("keydown", (e) => {
+          this.sound.unlock();
+
+          if (e.key >= "0" && e.key <= "9") {
+            e.preventDefault();
+            this.handleDigitInput(e.key);
+          } else if (e.key === "Backspace" || e.key === "Delete") {
+            e.preventDefault();
+            this.handleBackspace();
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            if (PUZZLES[this.levelIndex].isSample || this.isLevelSolved) {
+              this.sound.playTransition();
+              this.loadLevel((this.levelIndex + 1) % PUZZLES.length, true);
+            } else {
+              this.validateCurrentCell(true);
+            }
+          } else if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab"].includes(e.key)) {
+            if (!PUZZLES[this.levelIndex].isSample && !this.isLevelSolved) {
+              e.preventDefault();
+              this.navigateEmptyCells(e.key);
+            }
+          }
+        });
+
+        // Redraw SVG rays smoothly on resize
+        // Resize living background canvas smoothly
+        window.addEventListener("resize", () => {
+          this.scene.resize();
+        });
+      }
+
+      clearTimers() {
+        if (this.sampleTimer) {
+          clearTimeout(this.sampleTimer);
+          this.sampleTimer = null;
+        }
+        if (this.autoAdvanceTimer) {
+          clearTimeout(this.autoAdvanceTimer);
+          this.autoAdvanceTimer = null;
+        }
+        if (this.wrongResetTimer) {
+          clearTimeout(this.wrongResetTimer);
+          this.wrongResetTimer = null;
+        }
+      }
+
+      loadLevel(index, animateTransition = true) {
+        this.clearTimers();
+        this.levelIndex = index;
+        this.isLevelSolved = false;
+        this.selectedKey = null;
+        this.scene.setCharacterReaction("idle", 0);
+        this.nextBtn.classList.remove("pulse-invite");
+        this.boardFrame.classList.remove("celebrate-pulse");
+
+        const renderNow = () => {
+          const puzzle = PUZZLES[this.levelIndex];
+          this.updateLevelGems();
+
+          // Hide numpad on Level 0 (Sample), show on Levels 1-8
+          this.numpadPanel.classList.toggle("hidden-panel", !!puzzle.isSample);
+
+          this.cells = {};
+          this.puzzleGrid.innerHTML = "";
+
+          for (const key of GRID_ORDER) {
+            const meta = CELL_META[key];
+            const el = document.createElement("div");
+            el.className = "tile";
+            el.dataset.key = key;
+
+            if (key === "op") {
+              el.classList.add("tile-op");
+              el.innerHTML = this.createBrassGearSVG();
+              this.cells[key] = { key, el, solved: true, given: true };
+            } else {
+              const answer = puzzle.values[key];
+              const isGiven = puzzle.given.includes(key);
+              const cellObj = {
+                key,
+                el,
+                answer,
+                given: isGiven,
+                solved: isGiven,
+                input: isGiven ? String(answer) : ""
+              };
+
+              if (isGiven) {
+                this.applySolvedTileStyle(el, meta);
+                el.textContent = String(answer);
+                if (puzzle.isSample && meta.type === "product") {
+                  el.classList.add("tile-sample-clickable");
+                  el.addEventListener("click", () => {
+                    this.sound.unlock();
+                    this.highlightSampleProduct(key, true);
+                  });
+                }
+              } else {
+                el.classList.add("tile-empty");
+                el.addEventListener("click", () => {
+                  this.sound.unlock();
+                  if (!cellObj.solved) {
+                    this.selectCell(key);
+                    this.sound.playTap(392);
+                  }
+                });
+              }
+
+              this.cells[key] = cellObj;
+            }
+
+            this.puzzleGrid.appendChild(el);
+          }
+
+          if (puzzle.isSample) {
+            this.nextBtn.classList.add("pulse-invite");
+            this.sampleStep = 0;
+            // Start gentle looping visual demonstration
+            requestAnimationFrame(() => this.runSampleDemoStep());
+          } else {
+            // Auto-select first empty cell in logical reading order
+            const firstEmpty = this.getUnsolvedKeys()[0];
+            if (firstEmpty) {
+              requestAnimationFrame(() => this.selectCell(firstEmpty));
+            }
+          }
+        };
+
+        if (animateTransition) {
+          this.boardFrame.classList.add("transition-out");
+          setTimeout(() => {
+            renderNow();
+            requestAnimationFrame(() => {
+              this.boardFrame.classList.remove("transition-out");
+            });
+          }, 210);
+        } else {
+          renderNow();
+        }
+      }
+
+      createBrassGearSVG() {
+        return `
+          <svg class="gear-svg" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <radialGradient id="brassCore" cx="35%" cy="30%" r="70%">
+                <stop offset="0%" stop-color="#fff3be" />
+                <stop offset="55%" stop-color="#dca034" />
+                <stop offset="100%" stop-color="#8b5210" />
+              </radialGradient>
+            </defs>
+            <g fill="url(#brassCore)" stroke="#6e3c09" stroke-width="3">
+              <path d="M44 6h12l3 10a32 32 0 0 1 11 5l9-5 8 8-5 9a32 32 0 0 1 5 11l10 3v12l-10 3a32 32 0 0 1-5 11l5 9-8 8-9-5a32 32 0 0 1-11 5l-3 10H44l-3-10a32 32 0 0 1-11-5l-9 5-8-8 5-9a32 32 0 0 1-5-11L3 56V44l10-3a32 32 0 0 1 5-11l-5-9 8-8 9 5a32 32 0 0 1 11-5z" />
+              <circle cx="50" cy="50" r="27" fill="#703b0d" stroke="#ffe194" stroke-width="2.5" />
+            </g>
+            <g stroke="#fff4cc" stroke-width="9" stroke-linecap="round">
+              <line x1="36" y1="36" x2="64" y2="64" />
+              <line x1="64" y1="36" x2="36" y2="64" />
+            </g>
+          </svg>`;
+      }
+
+      spinGear() {
+        this.gearRotation += 90;
+        const svg = this.cells.op && this.cells.op.el.querySelector(".gear-svg");
+        if (svg) {
+          svg.style.transform = `rotate(${this.gearRotation}deg)`;
+        }
+      }
+
+      applySolvedTileStyle(el, meta) {
+        el.classList.remove("tile-empty", "tile-selected", "tile-wrong");
+        if (meta.type === "factor") {
+          el.classList.add("tile-factor");
+        } else if (meta.type === "product") {
+          el.classList.add("tile-product");
+          if (meta.alt) el.classList.add("alt-glaze");
+        }
+      }
+
+      /* ===================================================================
+         LEVEL 0: WORDLESS VISUAL SAMPLE DEMO LOOP
+         Cycles through 3×4=12, 3×7=21, 5×4=20, 5×7=35 with gentle golden glow
+         =================================================================== */
+      runSampleDemoStep() {
+        if (!PUZZLES[this.levelIndex].isSample) return;
+        const steps = ["p11", "p12", "p21", "p22"];
+        const productKey = steps[this.sampleStep % steps.length];
+        this.highlightSampleProduct(productKey, false);
+        this.sampleStep = (this.sampleStep + 1) % steps.length;
+        this.sampleTimer = setTimeout(() => this.runSampleDemoStep(), 2200);
+      }
+
+      highlightSampleProduct(productKey, fromClick = false) {
+        if (!PUZZLES[this.levelIndex].isSample) return;
+
+        if (fromClick) {
+          if (this.sampleTimer) clearTimeout(this.sampleTimer);
+          const steps = ["p11", "p12", "p21", "p22"];
+          this.sampleStep = (steps.indexOf(productKey) + 1) % steps.length;
+          this.sampleTimer = setTimeout(() => this.runSampleDemoStep(), 2800);
+          this.scene.setCharacterReaction("happy", 0.9);
+        }
+
+        // Clear previous demo highlights
+        Object.values(this.cells).forEach(c => {
+          c.el.classList.remove("tile-demo-focus", "tile-demo-product");
+        });
+
+        const meta = CELL_META[productKey];
+        const rCell = this.cells[meta.rowKey];
+        const cCell = this.cells[meta.colKey];
+        const pCell = this.cells[productKey];
+
+        // Gentle golden glow & pulse on the three related tiles (row header, column header, product)
+        rCell.el.classList.add("tile-demo-focus");
+        cCell.el.classList.add("tile-demo-focus");
+        pCell.el.classList.add("tile-demo-focus", "tile-demo-product");
+
+        // Play gentle marimba note if audio unlocked
+        const demoNotes = { p11: 523.25, p12: 587.33, p21: 659.25, p22: 783.99 };
+        this.sound.playMarimba(demoNotes[productKey], 0, 0.35, 0.14);
+      }
+
+      getUnsolvedKeys() {
+        return GRID_ORDER.filter(k => k !== "op" && this.cells[k] && !this.cells[k].solved);
+      }
+
+      selectCell(key) {
+        if (!this.cells[key] || this.cells[key].solved) return;
+        this.selectedKey = key;
+        this.scene.setCharacterReaction("curious", 0);
+        this.renderCellInputs();
+      }
+
+      renderCellInputs() {
+        for (const key of GRID_ORDER) {
+          const cell = this.cells[key];
+          if (!cell || key === "op" || cell.solved) continue;
+
+          cell.el.classList.toggle("tile-selected", key === this.selectedKey);
+          if (cell.input.length > 0) {
+            cell.el.textContent = cell.input;
+          } else if (key === this.selectedKey) {
+            cell.el.innerHTML = `<span class="cursor-bar"></span>`;
+          } else {
+            cell.el.textContent = "";
+          }
+        }
+      }
+
+      navigateEmptyCells(key) {
+        const unsolved = this.getUnsolvedKeys();
+        if (unsolved.length === 0) return;
+        const idx = unsolved.indexOf(this.selectedKey);
+        if (idx === -1) {
+          this.selectCell(unsolved[0]);
+          return;
+        }
+        const delta = (key === "ArrowLeft" || key === "ArrowUp") ? -1 : 1;
+        const nextIdx = (idx + delta + unsolved.length) % unsolved.length;
+        this.selectCell(unsolved[nextIdx]);
+        this.sound.playTap(440);
+      }
+
+      handleDigitInput(digit) {
+        if (PUZZLES[this.levelIndex].isSample || this.isLevelSolved) return;
+        if (!this.selectedKey) {
+          const first = this.getUnsolvedKeys()[0];
+          if (!first) return;
+          this.selectCell(first);
+        }
+
+        const cell = this.cells[this.selectedKey];
+        if (!cell || cell.solved) return;
+
+        // Ignore leading zero since all puzzle answers are >= 2
+        if (cell.input.length === 0 && digit === "0") {
+          this.sound.playTap(310);
+          return;
+        }
+
+        // Cancel any pending wrong-clear timeout
+        if (this.wrongResetTimer) {
+          clearTimeout(this.wrongResetTimer);
+          this.wrongResetTimer = null;
+          cell.el.classList.remove("tile-wrong");
+          cell.input = "";
+        }
+
+        const expectedStr = String(cell.answer);
+        if (cell.input.length >= expectedStr.length) return;
+
+        cell.input += digit;
+        this.renderCellInputs();
+        this.sound.playTap(460 + cell.input.length * 45);
+
+        this.validateCurrentCell(false);
+      }
+
+      handleBackspace() {
+        if (PUZZLES[this.levelIndex].isSample || this.isLevelSolved) return;
+        if (!this.selectedKey) return;
+        const cell = this.cells[this.selectedKey];
+        if (!cell || cell.solved || cell.input.length === 0) return;
+
+        cell.input = cell.input.slice(0, -1);
+        cell.el.classList.remove("tile-wrong");
+        this.renderCellInputs();
+        this.sound.playTap(330);
+      }
+
+      validateCurrentCell(forceCheck = false) {
+        const cell = this.cells[this.selectedKey];
+        if (!cell || cell.solved || cell.input.length === 0) return;
+
+        const expectedStr = String(cell.answer);
+        const enteredVal = parseInt(cell.input, 10);
+
+        // Instant lock-in when exact match
+        if (enteredVal === cell.answer) {
+          this.lockSolvedCell(cell);
+          return;
+        }
+
+        // Wrong answer if reached expected digit count or forced by Enter
+        if (cell.input.length >= expectedStr.length || forceCheck) {
+          this.triggerWrongCell(cell);
+        }
+      }
+
+      lockSolvedCell(cell) {
+        cell.solved = true;
+        cell.input = String(cell.answer);
+
+        const meta = CELL_META[cell.key];
+        this.applySolvedTileStyle(cell.el, meta);
+        cell.el.textContent = String(cell.answer);
+        cell.el.classList.add("tile-solved-pop");
+        setTimeout(() => cell.el.classList.remove("tile-solved-pop"), 600);
+
+        this.spinGear();
+
+        // Particle burst directly from this tile's screen position
+        const rect = cell.el.getBoundingClientRect();
+        const palette = PUZZLES[this.levelIndex].palette;
+        this.scene.spawnBurst(rect.left + rect.width / 2, rect.top + rect.height / 2, 22, palette);
+
+        const remaining = this.getUnsolvedKeys();
+        const solvedCount = 4 - remaining.length;
+
+        if (remaining.length === 0) {
+          this.handleLevelCompleted();
+        } else {
+          this.sound.playCorrect(solvedCount - 1);
+          this.scene.setCharacterReaction("happy", 1.15);
+          this.selectCell(remaining[0]);
+        }
+      }
+
+      triggerWrongCell(cell) {
+        this.sound.playWrong();
+        this.scene.setCharacterReaction("oops", 1.0);
+        cell.el.classList.remove("tile-wrong");
+        void cell.el.offsetWidth; // Force reflow for shake replay
+        cell.el.classList.add("tile-wrong");
+
+        this.wrongResetTimer = setTimeout(() => {
+          cell.input = "";
+          cell.el.classList.remove("tile-wrong");
+          this.renderCellInputs();
+          this.wrongResetTimer = null;
+        }, 420);
+      }
+
+      handleLevelCompleted() {
+        this.isLevelSolved = true;
+        this.selectedKey = null;
+        this.completedLevels.add(this.levelIndex);
+        this.updateLevelGems();
+
+        Object.values(this.cells).forEach(c => c.el.classList.remove("tile-selected"));
+
+        const isFinale = this.levelIndex === PUZZLES.length - 1;
+        const palette = PUZZLES[this.levelIndex].palette;
+
+        this.boardFrame.classList.add("celebrate-pulse");
+        this.nextBtn.classList.add("pulse-invite");
+        this.sound.playLevelComplete(isFinale);
+        this.scene.spawnCelebrationFountain(palette);
+        this.scene.setCharacterReaction(isFinale ? "finale" : "celebrate", isFinale ? 999 : 2.6);
+
+        // Auto-advance Levels 1-7 after ~2.6s; Level 8 stays in joyful festival finale until Next is clicked
+        if (!isFinale) {
+          this.autoAdvanceTimer = setTimeout(() => {
+            this.sound.playTransition();
+            this.loadLevel(this.levelIndex + 1, true);
+          }, 2650);
+        }
+      }
+    }
+
+    /* =====================================================================
+       5. BOOTSTRAP ON WINDOW LOAD
+       ===================================================================== */
+    window.addEventListener("load", () => {
+      const bgCanvas = document.getElementById("bgCanvas");
+      const fxCanvas = document.getElementById("fxCanvas");
+      const sound = new SoundEngine();
+      const scene = new SceneRenderer(bgCanvas, fxCanvas);
+      scene.start();
+      new GameController(scene, sound);
+    });
+  </script>
+</body>
+</html>
