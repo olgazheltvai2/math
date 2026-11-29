@@ -1,0 +1,1266 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    font-family: 'Segoe UI', 'Trebuchet MS', system-ui, sans-serif;
+    background: #7ec8e3;
+  }
+
+  #bg-canvas, #fx-canvas {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    pointer-events: none;
+  }
+  #bg-canvas { z-index: 0; }
+  #fx-canvas { z-index: 50; }
+
+  /* Мінімалістичні кнопки керування */
+  .top-controls {
+    position: fixed; top: 18px; right: 24px; z-index: 60;
+    display: flex; gap: 12px; align-items: center;
+  }
+  .ctrl-btn {
+    border: 3px solid #fff0c7;
+    background: linear-gradient(145deg, #2d8a6e, #1d634e);
+    color: #fff9eb;
+    font-weight: 900; font-size: 20px; letter-spacing: 1px;
+    padding: 10px 22px; border-radius: 999px;
+    cursor: pointer;
+    box-shadow: 0 7px 18px rgba(18, 56, 44, 0.35), inset 0 2px 4px rgba(255,255,255,0.3);
+    transition: transform 0.18s cubic-bezier(.34,1.56,.64,1), filter 0.18s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .ctrl-btn:hover { transform: translateY(-2px) scale(1.06); filter: brightness(1.08); }
+  .ctrl-btn:active { transform: translateY(1px) scale(0.95); }
+  .next-btn {
+    width: 58px; height: 50px; padding: 0;
+    background: linear-gradient(145deg, #ff9f2e, #e07014);
+    border-color: #fff2cc;
+  }
+
+  /* Широкоформатна сцена */
+  .stage {
+    position: relative; z-index: 10;
+    width: 100vw; height: 100vh;
+    padding: 28px 36px;
+    display: grid;
+    grid-template-columns: minmax(360px, 38%) 1fr;
+    gap: 32px;
+    align-items: center;
+    transition: opacity 0.32s ease, transform 0.32s ease;
+  }
+  .stage.switching { opacity: 0; transform: scale(0.96); }
+
+  /* Ліва панель: сонячна тканинна дошка-килимок для підказок */
+  .clues-board {
+    position: relative;
+    background:
+      radial-gradient(circle at 15% 15%, rgba(255,250,220,0.45), transparent 55%),
+      repeating-linear-gradient(45deg, rgba(255,255,255,0.12) 0 14px, rgba(235,165,95,0.08) 14px 28px),
+      linear-gradient(155deg, #f7d59c 0%, #e6b26c 100%);
+    border-radius: 34px;
+    padding: 28px 24px;
+    border: 5px solid #c97f36;
+    box-shadow:
+      0 20px 42px rgba(42, 66, 36, 0.34),
+      inset 0 3px 8px rgba(255,255,255,0.65),
+      inset 0 -6px 14px rgba(153, 86, 22, 0.25);
+    display: flex; flex-direction: column; gap: 22px;
+    justify-content: center;
+  }
+
+  .clue-card {
+    position: relative;
+    padding: 24px 24px 24px 66px;
+    border-radius: 24px;
+    font-size: clamp(24px, 2.25vw, 35px);
+    line-height: 1.3;
+    font-weight: 800;
+    color: #2b2118;
+    box-shadow: 0 9px 18px rgba(92, 54, 18, 0.22), inset 0 2px 0 rgba(255,255,255,0.75);
+    border: 3px solid rgba(138, 86, 36, 0.24);
+    transition: transform 0.2s cubic-bezier(.34,1.56,.64,1), opacity 0.2s;
+    cursor: pointer;
+  }
+  .clue-card:nth-child(3n+1) {
+    background: linear-gradient(140deg, #fff3c4, #fce08b);
+    transform: rotate(-0.8deg);
+  }
+  .clue-card:nth-child(3n+2) {
+    background: linear-gradient(140deg, #d8f5d5, #b4e6b0);
+    transform: rotate(0.7deg);
+  }
+  .clue-card:nth-child(3n+3) {
+    background: linear-gradient(140deg, #d8effc, #b0dcf7);
+    transform: rotate(-0.5deg);
+  }
+  .clue-card:hover { transform: scale(1.03) rotate(0deg); }
+  .clue-card.dimmed { opacity: 0.52; filter: saturate(0.55); }
+
+  /* Кольоровий дерев'яний ґудзик-номер */
+  .clue-pin {
+    position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
+    width: 38px; height: 38px; border-radius: 50%;
+    background: radial-gradient(circle at 32% 30%, #ff9b73 0%, #e05a33 65%, #a33314 100%);
+    box-shadow: 0 4px 7px rgba(0,0,0,0.28), inset 0 2px 3px rgba(255,255,255,0.65);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; font-weight: 900; color: #fff8eb;
+  }
+
+  /* Права панель: медова дерев'яна дошка для таблиці */
+  .grid-board {
+    position: relative;
+    background:
+      radial-gradient(circle at 82% 16%, rgba(255,248,215,0.35), transparent 50%),
+      repeating-linear-gradient(90deg, rgba(168,108,48,0.06) 0 22px, rgba(255,255,255,0.04) 22px 44px),
+      linear-gradient(155deg, #c78b4e 0%, #9c622b 100%);
+    border-radius: 36px;
+    padding: 26px;
+    border: 5px solid #ffe4a8;
+    box-shadow:
+      0 24px 48px rgba(28, 58, 32, 0.38),
+      inset 0 3px 10px rgba(255,245,215,0.45),
+      inset 0 -8px 20px rgba(74, 40, 12, 0.35);
+    width: 100%;
+    max-width: 960px;
+    justify-self: center;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .logic-grid {
+    display: grid;
+    gap: 14px;
+    width: 100%;
+    align-items: stretch;
+  }
+
+  /* Кутова декоративна емблема */
+  .corner-seal {
+    border-radius: 22px;
+    background: radial-gradient(circle at 35% 30%, #e3a764, #a86b32);
+    border: 3px solid rgba(255, 240, 200, 0.65);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: inset 0 3px 8px rgba(74, 40, 12, 0.25);
+    padding: 8px;
+  }
+
+  /* Заголовки стовпців з великими реалістичними картинками */
+  .col-header {
+    border-radius: 24px;
+    padding: 12px 10px 10px;
+    background: radial-gradient(circle at 50% 30%, #fff6dc 0%, #f2dca6 100%);
+    border: 3px solid #d9a452;
+    box-shadow: 0 8px 16px rgba(64, 36, 10, 0.24), inset 0 2px 5px rgba(255,255,255,0.85);
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    gap: 6px;
+    transition: transform 0.28s cubic-bezier(.34,1.56,.64,1), box-shadow 0.28s;
+  }
+  .col-header.matched {
+    background: radial-gradient(circle at 50% 30%, #f2ffe0 0%, #c6ed98 100%);
+    border-color: #65a629;
+    box-shadow: 0 0 22px rgba(145, 224, 65, 0.6), inset 0 2px 6px rgba(255,255,255,0.9);
+    transform: translateY(-4px) scale(1.03);
+  }
+  .col-header.celebrate {
+    animation: itemDance 0.65s ease-in-out infinite alternate;
+  }
+  @keyframes itemDance {
+    0% { transform: translateY(-4px) rotate(-3deg) scale(1.04); }
+    100% { transform: translateY(-12px) rotate(3deg) scale(1.1); }
+  }
+
+  .item-art {
+    width: 100%; height: clamp(86px, 13.5vh, 138px);
+    display: flex; align-items: center; justify-content: center;
+    filter: drop-shadow(0 6px 6px rgba(56, 32, 10, 0.28));
+  }
+  .item-art svg {
+    width: 100%; height: 100%; overflow: visible;
+    animation: gentleFloat 4s ease-in-out infinite;
+  }
+  @keyframes gentleFloat {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-4px); }
+  }
+
+  .item-label {
+    font-size: clamp(20px, 1.8vw, 28px);
+    font-weight: 900; color: #3b220d;
+    text-align: center; line-height: 1.1;
+  }
+
+  /* Заголовки рядків (короткі імена дітей) */
+  .row-header {
+    border-radius: 22px;
+    padding: 12px 18px;
+    background: linear-gradient(135deg, #ffe7ba 0%, #f0c27d 100%);
+    border: 3px solid #c98a3e;
+    box-shadow: 0 6px 12px rgba(64, 36, 10, 0.24), inset 0 2px 4px rgba(255,255,255,0.75);
+    display: flex; align-items: center; justify-content: center;
+    font-size: clamp(26px, 2.3vw, 36px);
+    font-weight: 900; color: #361d09;
+    text-align: center;
+    transition: transform 0.22s ease, background 0.22s;
+  }
+  .row-header.row-done {
+    background: linear-gradient(135deg, #dff7bd 0%, #a5db6b 100%);
+    border-color: #5b9624;
+  }
+
+  /* Великі зручні клітинки для малюків */
+  .cell {
+    position: relative;
+    min-height: clamp(88px, 14vh, 136px);
+    border-radius: 22px;
+    background: radial-gradient(circle at 30% 25%, #fcecd0 0%, #ebd0a0 100%);
+    border: 3px solid #c48e47;
+    box-shadow: inset 0 4px 8px rgba(92, 54, 18, 0.18), 0 5px 10px rgba(64, 36, 10, 0.2);
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: transform 0.16s cubic-bezier(.34,1.56,.64,1), background 0.2s, box-shadow 0.2s;
+  }
+  .cell:hover {
+    transform: scale(1.04);
+    background: radial-gradient(circle at 30% 25%, #fff5de 0%, #f5ddb0 100%);
+  }
+  .cell:active { transform: scale(0.95); }
+
+  .cell.state-yes {
+    background: radial-gradient(circle at 35% 30%, #e5fac5 0%, #a1db5c 100%);
+    border-color: #4f8c19;
+    box-shadow: 0 0 18px rgba(132, 209, 54, 0.5), inset 0 2px 6px rgba(255,255,255,0.75);
+  }
+  .cell.state-no {
+    background: radial-gradient(circle at 35% 30%, #fae0d9 0%, #e8b5a7 100%);
+    border-color: #b55745;
+    box-shadow: inset 0 3px 8px rgba(120, 34, 20, 0.22);
+  }
+  .cell.wrong-shake {
+    animation: wobbleWrong 0.52s ease;
+    background: radial-gradient(circle at 35% 30%, #ffc7bc 0%, #ed6f58 100%);
+    border-color: #a82614;
+  }
+  @keyframes wobbleWrong {
+    0%, 100% { transform: translateX(0) rotate(0deg); }
+    20% { transform: translateX(-8px) rotate(-5deg); }
+    40% { transform: translateX(8px) rotate(5deg); }
+    60% { transform: translateX(-6px) rotate(-3deg); }
+    80% { transform: translateX(6px) rotate(3deg); }
+  }
+
+  .token-svg {
+    width: 62%; height: 62%; max-width: 78px; max-height: 78px;
+    animation: popToken 0.26s cubic-bezier(.34,1.56,.64,1);
+    filter: drop-shadow(0 4px 5px rgba(0,0,0,0.24));
+  }
+  @keyframes popToken {
+    0% { transform: scale(0.2) rotate(-25deg); opacity: 0; }
+    100% { transform: scale(1) rotate(0deg); opacity: 1; }
+  }
+
+  @media (max-width: 980px) {
+    .stage { grid-template-columns: 1fr; overflow-y: auto; padding: 76px 16px 20px; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="bg-canvas"></canvas>
+<canvas id="fx-canvas"></canvas>
+
+<div class="top-controls">
+  <button id="lang-btn" class="ctrl-btn" aria-label="Language">УКР</button>
+  <button id="next-btn" class="ctrl-btn next-btn" aria-label="Next">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+      <path d="M5 12H19M13 6L19 12L13 18" stroke="#fff9eb" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </button>
+</div>
+
+<main id="stage" class="stage">
+  <section id="clues-board" class="clues-board"></section>
+  <section id="grid-board" class="grid-board">
+    <div id="logic-grid" class="logic-grid"></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  /* ===================== ЗВУКИ (WEB AUDIO API) ===================== */
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  let actx = null;
+  function ensureAudio() {
+    if (!actx) actx = new AudioCtx();
+    if (actx.state === 'suspended') actx.resume();
+  }
+  function playTone(freq, type, dur, vol = 0.16, delay = 0, slideTo = null) {
+    ensureAudio();
+    const t = actx.currentTime + delay;
+    const osc = actx.createOscillator();
+    const gain = actx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(gain); gain.connect(actx.destination);
+    osc.start(t); osc.stop(t + dur + 0.02);
+  }
+  const SFX = {
+    stampYes() {
+      playTone(523, 'triangle', 0.13, 0.18, 0, 784);
+      playTone(1046, 'sine', 0.18, 0.11, 0.05);
+    },
+    stampNo() {
+      playTone(250, 'triangle', 0.09, 0.13, 0, 165);
+    },
+    clear() {
+      playTone(340, 'sine', 0.07, 0.09, 0, 270);
+    },
+    wrong() {
+      playTone(220, 'sawtooth', 0.16, 0.09, 0, 155);
+      playTone(185, 'triangle', 0.22, 0.12, 0.11, 125);
+    },
+    page() {
+      playTone(540, 'sine', 0.1, 0.1, 0, 760);
+      playTone(720, 'triangle', 0.12, 0.08, 0.05, 920);
+    },
+    win(mode) {
+      const songs = [
+        [523.25, 659.25, 783.99, 1046.5, 1318.5],
+        [587.33, 739.99, 880, 1174.66, 1479.98],
+        [440, 554.37, 659.25, 880, 1108.73],
+        [523.25, 587.33, 659.25, 783.99, 1046.5]
+      ];
+      const seq = songs[mode % songs.length];
+      seq.forEach((f, i) => {
+        playTone(f, 'triangle', 0.32, 0.16, i * 0.08);
+        playTone(f * 2, 'sine', 0.22, 0.07, i * 0.08 + 0.025);
+      });
+    }
+  };
+
+  /* ===================== ЖИВИЙ СЮЖЕТНИЙ ФОН: СОНЯЧНА ГАЛЯВИНА ===================== */
+  const bgCanvas = document.getElementById('bg-canvas');
+  const bgCtx = bgCanvas.getContext('2d');
+  const fxCanvas = document.getElementById('fx-canvas');
+  const fxCtx = fxCanvas.getContext('2d');
+  let W = 0, H = 0;
+
+  const clouds = Array.from({ length: 5 }, (_, i) => ({
+    x: i * 0.24, y: 0.08 + (i % 3) * 0.07,
+    scale: 0.75 + (i % 3) * 0.28,
+    speed: 0.00008 + (i % 2) * 0.00005
+  }));
+
+  const grassBlades = Array.from({ length: 56 }, (_, i) => ({
+    x: i / 55,
+    h: 34 + Math.random() * 44,
+    phase: Math.random() * Math.PI * 2,
+    flower: i % 7 === 0 ? ['#fff8d6', '#ffd166', '#ff9ebb'][i % 3] : null
+  }));
+
+  const bees = Array.from({ length: 3 }, (_, i) => ({
+    x: 0.15 + i * 0.35, y: 0.3 + i * 0.15,
+    vx: (i % 2 ? 1 : -1) * 0.00045,
+    phase: Math.random() * 6
+  }));
+
+  function resizeCanvases() {
+    W = bgCanvas.width = fxCanvas.width = window.innerWidth;
+    H = bgCanvas.height = fxCanvas.height = window.innerHeight;
+  }
+
+  function drawMeadowBackground(t) {
+    // Сонячне весняне небо
+    const sky = bgCtx.createLinearGradient(0, 0, 0, H * 0.75);
+    sky.addColorStop(0, '#5bb5e8');
+    sky.addColorStop(0.55, '#9ed9f7');
+    sky.addColorStop(1, '#dcf4e6');
+    bgCtx.fillStyle = sky;
+    bgCtx.fillRect(0, 0, W, H);
+
+    // Тепле сонце у лівому верхньому куті
+    const sunX = W * 0.09, sunY = H * 0.12;
+    const sunGlow = bgCtx.createRadialGradient(sunX, sunY, 18, sunX, sunY, 160);
+    sunGlow.addColorStop(0, 'rgba(255, 246, 180, 0.95)');
+    sunGlow.addColorStop(0.35, 'rgba(255, 230, 120, 0.45)');
+    sunGlow.addColorStop(1, 'rgba(255, 230, 120, 0)');
+    bgCtx.fillStyle = sunGlow;
+    bgCtx.beginPath(); bgCtx.arc(sunX, sunY, 160, 0, Math.PI * 2); bgCtx.fill();
+
+    // Пухнасті хмаринки
+    clouds.forEach(c => {
+      c.x += c.speed;
+      if (c.x > 1.18) c.x = -0.18;
+      const cx = c.x * W, cy = c.y * H, s = c.scale * 44;
+      bgCtx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+      bgCtx.beginPath();
+      bgCtx.arc(cx, cy, s * 0.7, 0, Math.PI * 2);
+      bgCtx.arc(cx + s * 0.65, cy - s * 0.15, s * 0.85, 0, Math.PI * 2);
+      bgCtx.arc(cx + s * 1.35, cy, s * 0.65, 0, Math.PI * 2);
+      bgCtx.fill();
+    });
+
+    // Далекі пагорби
+    bgCtx.fillStyle = '#79c26b';
+    bgCtx.beginPath();
+    bgCtx.moveTo(0, H * 0.72);
+    bgCtx.quadraticCurveTo(W * 0.25, H * 0.58, W * 0.55, H * 0.69);
+    bgCtx.quadraticCurveTo(W * 0.82, H * 0.78, W, H * 0.64);
+    bgCtx.lineTo(W, H); bgCtx.lineTo(0, H); bgCtx.closePath();
+    bgCtx.fill();
+
+    // Ближній сонячний луг
+    const hill = bgCtx.createLinearGradient(0, H * 0.68, 0, H);
+    hill.addColorStop(0, '#62b352');
+    hill.addColorStop(1, '#3d8536');
+    bgCtx.fillStyle = hill;
+    bgCtx.beginPath();
+    bgCtx.moveTo(0, H * 0.78);
+    bgCtx.quadraticCurveTo(W * 0.35, H * 0.69, W * 0.68, H * 0.79);
+    bgCtx.quadraticCurveTo(W * 0.88, H * 0.84, W, H * 0.75);
+    bgCtx.lineTo(W, H); bgCtx.lineTo(0, H); bgCtx.closePath();
+    bgCtx.fill();
+
+    // Жива трава і ромашки на передньому плані
+    grassBlades.forEach(g => {
+      const gx = g.x * W;
+      const sway = Math.sin(t * 0.002 + g.phase) * 9;
+      bgCtx.strokeStyle = '#33752d';
+      bgCtx.lineWidth = 3;
+      bgCtx.lineCap = 'round';
+      bgCtx.beginPath();
+      bgCtx.moveTo(gx, H + 4);
+      bgCtx.quadraticCurveTo(gx + sway * 0.5, H - g.h * 0.5, gx + sway, H - g.h);
+      bgCtx.stroke();
+      if (g.flower) {
+        const fx = gx + sway, fy = H - g.h;
+        bgCtx.fillStyle = g.flower;
+        for (let k = 0; k < 5; k++) {
+          const a = (k * Math.PI * 2) / 5 + t * 0.0005;
+          bgCtx.beginPath();
+          bgCtx.arc(fx + Math.cos(a) * 5, fy + Math.sin(a) * 5, 3.6, 0, Math.PI * 2);
+          bgCtx.fill();
+        }
+        bgCtx.fillStyle = '#f59e0b';
+        bgCtx.beginPath(); bgCtx.arc(fx, fy, 3.2, 0, Math.PI * 2); bgCtx.fill();
+      }
+    });
+
+    // Бджілки, що літають у небі
+    bees.forEach(b => {
+      b.x += b.vx;
+      if (b.x > 1.05) b.x = -0.05;
+      if (b.x < -0.05) b.x = 1.05;
+      const bx = b.x * W, by = b.y * H + Math.sin(t * 0.004 + b.phase) * 14;
+      bgCtx.save();
+      bgCtx.translate(bx, by);
+      bgCtx.fillStyle = 'rgba(255,255,255,0.75)';
+      const wf = Math.sin(t * 0.035 + b.phase) * 3;
+      bgCtx.beginPath();
+      bgCtx.ellipse(-2, -6 + wf, 5, 3.5, -0.3, 0, Math.PI * 2);
+      bgCtx.ellipse(3, -6 - wf, 5, 3.5, 0.3, 0, Math.PI * 2);
+      bgCtx.fill();
+      bgCtx.fillStyle = '#facc15';
+      bgCtx.beginPath(); bgCtx.ellipse(0, 0, 7, 4.5, 0, 0, Math.PI * 2); bgCtx.fill();
+      bgCtx.fillStyle = '#1e293b';
+      bgCtx.fillRect(-3, -4, 2, 8); bgCtx.fillRect(1, -4, 2, 8);
+      bgCtx.restore();
+    });
+  }
+
+  /* ===================== АКТИВНІ ФІДБЕКИ (ЧАСТИНКИ) ===================== */
+  let particles = [];
+  function spawnClickBurst(x, y, color) {
+    for (let i = 0; i < 16; i++) {
+      const ang = (Math.PI * 2 * i) / 16 + Math.random() * 0.25;
+      const sp = 2.4 + Math.random() * 4.8;
+      particles.push({
+        kind: 'spark', x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
+        r: 3 + Math.random() * 4, life: 1, decay: 0.03, color
+      });
+    }
+  }
+
+  function spawnWinCelebration(mode) {
+    const kind = ['bubbles', 'confetti', 'flowers', 'butterflies', 'stars'][mode % 5];
+    const palette = ['#ffbe0b', '#fb5607', '#ff006e', '#3a86ff', '#06d6a0', '#8338ec'];
+    const count = kind === 'butterflies' ? 30 : 85;
+    for (let i = 0; i < count; i++) {
+      const c = palette[i % palette.length];
+      if (kind === 'bubbles') {
+        particles.push({
+          kind, x: Math.random() * W, y: H + 30 + Math.random() * 180,
+          vx: (Math.random() - 0.5) * 1.5, vy: -2.4 - Math.random() * 3.4,
+          r: 12 + Math.random() * 22, life: 1, decay: 0.006, color: c, phase: Math.random() * 6
+        });
+      } else if (kind === 'butterflies') {
+        particles.push({
+          kind, x: W * 0.5 + (Math.random() - 0.5) * 280, y: H * 0.55 + (Math.random() - 0.5) * 160,
+          vx: (Math.random() - 0.5) * 6.2, vy: -2 - Math.random() * 4.2,
+          r: 11 + Math.random() * 8, life: 1, decay: 0.007, color: c, phase: Math.random() * 6
+        });
+      } else {
+        const fromLeft = i % 2 === 0;
+        particles.push({
+          kind,
+          x: fromLeft ? W * 0.18 : W * 0.82,
+          y: H * 0.72,
+          vx: (fromLeft ? 1 : -1) * (2 + Math.random() * 7) + (Math.random() - 0.5) * 5,
+          vy: -8.5 - Math.random() * 9,
+          r: 6 + Math.random() * 7,
+          rot: Math.random() * 6, vrot: (Math.random() - 0.5) * 0.25,
+          life: 1, decay: 0.0075, color: c
+        });
+      }
+    }
+  }
+
+  function updateFx(t) {
+    fxCtx.clearRect(0, 0, W, H);
+    particles = particles.filter(p => p.life > 0);
+    for (const p of particles) {
+      p.life -= p.decay;
+      p.x += p.vx; p.y += p.vy;
+      if (p.kind === 'confetti' || p.kind === 'stars' || p.kind === 'flowers') {
+        p.vy += 0.22; p.vx *= 0.99; p.rot += p.vrot;
+      } else if (p.kind === 'bubbles') {
+        p.x += Math.sin(t * 0.004 + p.phase) * 0.9;
+      } else if (p.kind === 'butterflies') {
+        p.vy += Math.sin(t * 0.01 + p.phase) * 0.08;
+      }
+
+      fxCtx.save();
+      fxCtx.globalAlpha = Math.max(0, Math.min(1, p.life * 1.4));
+      fxCtx.translate(p.x, p.y);
+      if (p.kind === 'spark') {
+        fxCtx.fillStyle = p.color;
+        fxCtx.beginPath(); fxCtx.arc(0, 0, p.r, 0, Math.PI * 2); fxCtx.fill();
+      } else if (p.kind === 'confetti') {
+        fxCtx.rotate(p.rot); fxCtx.fillStyle = p.color;
+        fxCtx.fillRect(-p.r, -p.r * 0.55, p.r * 2, p.r * 1.1);
+      } else if (p.kind === 'flowers') {
+        fxCtx.rotate(p.rot); fxCtx.fillStyle = p.color;
+        for (let k = 0; k < 5; k++) {
+          const a = (k * Math.PI * 2) / 5;
+          fxCtx.beginPath(); fxCtx.arc(Math.cos(a) * p.r * 0.65, Math.sin(a) * p.r * 0.65, p.r * 0.5, 0, Math.PI * 2); fxCtx.fill();
+        }
+        fxCtx.fillStyle = '#fff59d';
+        fxCtx.beginPath(); fxCtx.arc(0, 0, p.r * 0.4, 0, Math.PI * 2); fxCtx.fill();
+      } else if (p.kind === 'stars') {
+        fxCtx.rotate(p.rot); fxCtx.fillStyle = p.color;
+        fxCtx.beginPath();
+        for (let k = 0; k < 5; k++) {
+          const a = (k * 4 * Math.PI) / 5 - Math.PI / 2;
+          const x1 = Math.cos(a) * p.r * 1.4, y1 = Math.sin(a) * p.r * 1.4;
+          k === 0 ? fxCtx.moveTo(x1, y1) : fxCtx.lineTo(x1, y1);
+        }
+        fxCtx.closePath(); fxCtx.fill();
+      } else if (p.kind === 'bubbles') {
+        const g = fxCtx.createRadialGradient(-p.r * 0.3, -p.r * 0.3, 2, 0, 0, p.r);
+        g.addColorStop(0, 'rgba(255,255,255,0.9)');
+        g.addColorStop(0.5, 'rgba(180,235,255,0.22)');
+        g.addColorStop(1, p.color);
+        fxCtx.fillStyle = g;
+        fxCtx.beginPath(); fxCtx.arc(0, 0, p.r, 0, Math.PI * 2); fxCtx.fill();
+        fxCtx.strokeStyle = 'rgba(255,255,255,0.8)'; fxCtx.lineWidth = 1.6; fxCtx.stroke();
+      } else if (p.kind === 'butterflies') {
+        const fl = 0.25 + 0.75 * Math.abs(Math.sin(t * 0.022 + p.phase));
+        fxCtx.fillStyle = p.color;
+        fxCtx.beginPath();
+        fxCtx.ellipse(-p.r * 0.65 * fl, -2, p.r * 0.85 * fl, p.r * 0.58, -0.35, 0, Math.PI * 2);
+        fxCtx.ellipse(p.r * 0.65 * fl, -2, p.r * 0.85 * fl, p.r * 0.58, 0.35, 0, Math.PI * 2);
+        fxCtx.fill();
+        fxCtx.fillStyle = '#2b1b12';
+        fxCtx.fillRect(-1.5, -p.r * 0.5, 3, p.r);
+      }
+      fxCtx.restore();
+    }
+  }
+
+  /* ===================== РЕАЛІСТИЧНА ПРОЦЕДУРНА SVG-ГРАФІКА ===================== */
+  const ART = {
+    cat: `<svg viewBox="0 0 100 80">
+      <defs>
+        <radialGradient id="catg" cx="40%" cy="30%" r="70%"><stop offset="0%" stop-color="#f7b963"/><stop offset="65%" stop-color="#d9822b"/><stop offset="100%" stop-color="#9e510f"/></radialGradient>
+      </defs>
+      <path d="M24 62 C11 58, 12 36, 22 39" fill="none" stroke="#c97322" stroke-width="6.5" stroke-linecap="round"/>
+      <ellipse cx="44" cy="54" rx="22" ry="16" fill="url(#catg)"/>
+      <circle cx="63" cy="34" r="16" fill="url(#catg)"/>
+      <path d="M51 22 L49 9 L60 19 Z M74 22 L78 9 L66 19 Z" fill="#c97322"/>
+      <path d="M52 20 L51 13 L58 19 Z M73 20 L76 13 L68 19 Z" fill="#f7b2b7"/>
+      <ellipse cx="64" cy="40" rx="8" ry="6" fill="#fff4e0"/>
+      <circle cx="58" cy="33" r="2.7" fill="#1e4d2b"/><circle cx="69" cy="33" r="2.7" fill="#1e4d2b"/>
+      <circle cx="58.7" cy="32.2" r="0.9" fill="#fff"/><circle cx="69.7" cy="32.2" r="0.9" fill="#fff"/>
+      <polygon points="62,38 66,38 64,41" fill="#e67e8a"/>
+      <path d="M55 40 L45 38 M55 42 L46 44 M73 40 L83 38 M73 42 L82 44" stroke="#6e3e16" stroke-width="1.3" stroke-linecap="round"/>
+      <path d="M35 67 L35 60 M56 67 L56 59" stroke="#fff4e0" stroke-width="5.5" stroke-linecap="round"/>
+    </svg>`,
+
+    dog: `<svg viewBox="0 0 100 80">
+      <defs>
+        <radialGradient id="dogg" cx="40%" cy="30%" r="70%"><stop offset="0%" stop-color="#d9a673"/><stop offset="65%" stop-color="#a36b3b"/><stop offset="100%" stop-color="#693e1a"/></radialGradient>
+      </defs>
+      <path d="M23 48 Q12 36 19 30" fill="none" stroke="#8a562a" stroke-width="6" stroke-linecap="round"/>
+      <ellipse cx="44" cy="54" rx="22" ry="15" fill="url(#dogg)"/>
+      <circle cx="64" cy="34" r="16" fill="url(#dogg)"/>
+      <ellipse cx="50" cy="34" rx="6" ry="12" transform="rotate(14 50 34)" fill="#6b3e19"/>
+      <ellipse cx="77" cy="35" rx="6" ry="12" transform="rotate(-14 77 35)" fill="#6b3e19"/>
+      <ellipse cx="67" cy="40" rx="9" ry="7" fill="#f5dfc4"/>
+      <ellipse cx="71" cy="38" rx="3.8" ry="2.8" fill="#1f1712"/>
+      <circle cx="60" cy="31" r="2.8" fill="#1a120d"/><circle cx="60.8" cy="30.2" r="1" fill="#fff"/>
+      <path d="M68 44 Q71 49 74 44" fill="#ef5350"/>
+      <path d="M33 67 L33 58 M55 67 L55 58" stroke="#8a562a" stroke-width="6.5" stroke-linecap="round"/>
+    </svg>`,
+
+    apple: `<svg viewBox="0 0 100 80">
+      <defs>
+        <radialGradient id="appg" cx="35%" cy="30%" r="70%"><stop offset="0%" stop-color="#ff6b6b"/><stop offset="60%" stop-color="#d91e2a"/><stop offset="100%" stop-color="#800a12"/></radialGradient>
+      </defs>
+      <path d="M50 23 Q52 12 58 9" fill="none" stroke="#5e3a19" stroke-width="4" stroke-linecap="round"/>
+      <path d="M53 17 Q70 7 73 21 Q62 27 53 17 Z" fill="#43a047"/>
+      <path d="M50 24 C34 15, 20 28, 22 47 C24 66, 39 73, 50 68 C61 73, 76 66, 78 47 C80 28, 66 15, 50 24 Z" fill="url(#appg)"/>
+      <ellipse cx="36" cy="36" rx="5.5" ry="10" transform="rotate(-20 36 36)" fill="rgba(255,255,255,0.32)"/>
+    </svg>`,
+
+    pear: `<svg viewBox="0 0 100 80">
+      <defs>
+        <radialGradient id="perg" cx="38%" cy="35%" r="68%"><stop offset="0%" stop-color="#f2f072"/><stop offset="60%" stop-color="#b6cf34"/><stop offset="100%" stop-color="#6c8c19"/></radialGradient>
+      </defs>
+      <path d="M50 18 Q52 10 57 8" fill="none" stroke="#5e3a19" stroke-width="3.8" stroke-linecap="round"/>
+      <path d="M52 15 Q68 8 68 20 Q58 23 52 15 Z" fill="#43a047"/>
+      <path d="M50 18 C40 18, 37 30, 35 38 C28 47, 26 60, 34 67 C42 74, 58 74, 66 67 C74 60, 72 47, 65 38 C63 30, 60 18, 50 18 Z" fill="url(#perg)"/>
+      <ellipse cx="41" cy="49" rx="5" ry="9" transform="rotate(-15 41 49)" fill="rgba(255,255,255,0.32)"/>
+    </svg>`,
+
+    car: `<svg viewBox="0 0 100 80">
+      <defs>
+        <linearGradient id="carg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ff595e"/><stop offset="100%" stop-color="#b5171e"/></linearGradient>
+      </defs>
+      <path d="M24 41 L35 23 L66 23 L76 41 Z" fill="#bae6fd" stroke="#c1121f" stroke-width="4" stroke-linejoin="round"/>
+      <rect x="12" y="39" width="76" height="22" rx="9" fill="url(#carg)"/>
+      <circle cx="84" cy="48" r="4" fill="#ffe66d"/>
+      <circle cx="30" cy="61" r="10" fill="#1e293b"/><circle cx="30" cy="61" r="4.8" fill="#e2e8f0"/>
+      <circle cx="70" cy="61" r="10" fill="#1e293b"/><circle cx="70" cy="61" r="4.8" fill="#e2e8f0"/>
+    </svg>`,
+
+    ball: `<svg viewBox="0 0 100 80">
+      <defs>
+        <radialGradient id="balg" cx="35%" cy="30%" r="70%"><stop offset="0%" stop-color="#ffffff"/><stop offset="75%" stop-color="#d9e2ec"/><stop offset="100%" stop-color="#9fb3c8"/></radialGradient>
+      </defs>
+      <circle cx="50" cy="42" r="28" fill="url(#balg)" stroke="#486581" stroke-width="1.8"/>
+      <path d="M23 35 Q50 22 77 35 Q74 52 50 56 Q26 52 23 35 Z" fill="#ef476f" opacity="0.9"/>
+      <path d="M36 17 Q50 42 36 67" fill="none" stroke="#ffd166" stroke-width="6"/>
+      <path d="M64 17 Q50 42 64 67" fill="none" stroke="#118ab2" stroke-width="6"/>
+      <circle cx="50" cy="42" r="28" fill="none" stroke="#334e68" stroke-width="2"/>
+    </svg>`,
+
+    sunglasses: `<svg viewBox="0 0 100 80">
+      <defs>
+        <linearGradient id="sglg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#3b82f6"/><stop offset="100%" stop-color="#0f172a"/></linearGradient>
+      </defs>
+      <path d="M12 36 L26 24 M88 36 L74 24" stroke="#1e293b" stroke-width="4.5" stroke-linecap="round"/>
+      <rect x="12" y="34" width="33" height="24" rx="10" fill="url(#sglg)" stroke="#f59e0b" stroke-width="4"/>
+      <rect x="55" y="34" width="33" height="24" rx="10" fill="url(#sglg)" stroke="#f59e0b" stroke-width="4"/>
+      <path d="M45 42 Q50 37 55 42" fill="none" stroke="#f59e0b" stroke-width="4.5"/>
+      <path d="M19 42 L29 38 M62 42 L72 38" stroke="rgba(255,255,255,0.55)" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>`,
+
+    umbrella: `<svg viewBox="0 0 100 80">
+      <path d="M50 14 L50 64 C50 71, 41 72, 41 65" fill="none" stroke="#5c3a21" stroke-width="4.5" stroke-linecap="round"/>
+      <path d="M14 46 C14 21, 86 21, 86 46 Q74 39 62 46 Q50 39 38 46 Q26 39 14 46 Z" fill="#3a86ff" stroke="#1d4ed8" stroke-width="1.8"/>
+      <path d="M38 46 C38 24, 62 24, 62 46 Q50 39 38 46 Z" fill="#ffbe0b"/>
+      <circle cx="50" cy="14" r="3.5" fill="#1d4ed8"/>
+    </svg>`,
+
+    cake: `<svg viewBox="0 0 100 80">
+      <rect x="20" y="38" width="60" height="30" rx="5" fill="#f5cfa0" stroke="#c98e49" stroke-width="2"/>
+      <rect x="20" y="51" width="60" height="6" fill="#ff758f"/>
+      <path d="M19 38 C19 31, 81 31, 81 38 L81 44 Q73 49 65 43 Q57 49 50 43 Q43 49 35 43 Q27 49 19 44 Z" fill="#fff1f2" stroke="#f4acb7" stroke-width="1.5"/>
+      <circle cx="50" cy="27" r="7" fill="#e63946"/>
+      <path d="M50 20 Q54 12 58 14" fill="none" stroke="#2d7a36" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>`,
+
+    candy: `<svg viewBox="0 0 100 80">
+      <defs>
+        <radialGradient id="cndg" cx="35%" cy="30%" r="70%"><stop offset="0%" stop-color="#ff85a1"/><stop offset="100%" stop-color="#d90429"/></radialGradient>
+      </defs>
+      <g transform="rotate(-22 50 42)">
+        <polygon points="10,27 28,42 10,57" fill="#ffbe0b" stroke="#d97706" stroke-width="1.5"/>
+        <polygon points="90,27 72,42 90,57" fill="#ffbe0b" stroke="#d97706" stroke-width="1.5"/>
+        <ellipse cx="50" cy="42" rx="24" ry="17" fill="url(#cndg)"/>
+        <path d="M38 27 Q44 42 38 57 M52 25 Q58 42 52 59 M64 29 Q68 42 64 55" fill="none" stroke="#fff0f3" stroke-width="4" opacity="0.8"/>
+      </g>
+    </svg>`,
+
+    icecream: `<svg viewBox="0 0 100 80">
+      <polygon points="35,40 65,40 50,74" fill="#e0a96d" stroke="#b07436" stroke-width="2"/>
+      <path d="M40 48 L56 48 M43 57 L54 57" stroke="#b07436" stroke-width="1.5"/>
+      <circle cx="42" cy="34" r="12" fill="#ff9ebb"/>
+      <circle cx="58" cy="34" r="12" fill="#9ce8c2"/>
+      <circle cx="50" cy="22" r="12.5" fill="#fff0a6"/>
+      <circle cx="50" cy="10" r="4" fill="#e63946"/>
+    </svg>`,
+
+    rabbit: `<svg viewBox="0 0 100 80">
+      <defs>
+        <radialGradient id="rabg" cx="40%" cy="30%" r="70%"><stop offset="0%" stop-color="#f5f5f5"/><stop offset="100%" stop-color="#c9cfd6"/></radialGradient>
+      </defs>
+      <ellipse cx="40" cy="18" rx="6" ry="16" transform="rotate(-12 40 18)" fill="url(#rabg)" stroke="#9aa5b1"/>
+      <ellipse cx="60" cy="18" rx="6" ry="16" transform="rotate(12 60 18)" fill="url(#rabg)" stroke="#9aa5b1"/>
+      <ellipse cx="40" cy="19" rx="3" ry="11" transform="rotate(-12 40 19)" fill="#f7b2b7"/>
+      <ellipse cx="60" cy="19" rx="3" ry="11" transform="rotate(12 60 19)" fill="#f7b2b7"/>
+      <ellipse cx="50" cy="59" rx="20" ry="14" fill="url(#rabg)"/>
+      <circle cx="50" cy="40" r="17" fill="url(#rabg)"/>
+      <circle cx="43" cy="38" r="2.7" fill="#1e293b"/><circle cx="57" cy="38" r="2.7" fill="#1e293b"/>
+      <ellipse cx="50" cy="43" rx="3.2" ry="2.2" fill="#f08080"/>
+    </svg>`,
+
+    hedgehog: `<svg viewBox="0 0 100 80">
+      <path d="M16 56 L22 36 L30 42 L34 25 L43 34 L50 21 L57 34 L66 26 L69 43 L77 39 L74 56 Z" fill="#5c4033"/>
+      <ellipse cx="47" cy="50" rx="28" ry="18" fill="#6b4b3a"/>
+      <path d="M58 37 C72 37, 87 48, 88 55 C88 61, 74 64, 58 63 Z" fill="#e6ccb2"/>
+      <circle cx="87" cy="54" r="3.4" fill="#1e1b18"/>
+      <circle cx="72" cy="49" r="2.7" fill="#1e1b18"/><circle cx="72.8" cy="48.2" r="0.9" fill="#fff"/>
+      <path d="M35 67 L41 67 M58 67 L64 67" stroke="#5c4033" stroke-width="5" stroke-linecap="round"/>
+    </svg>`,
+
+    squirrel: `<svg viewBox="0 0 100 80">
+      <defs>
+        <radialGradient id="sqg" cx="40%" cy="30%" r="70%"><stop offset="0%" stop-color="#f08c3a"/><stop offset="100%" stop-color="#b54809"/></radialGradient>
+      </defs>
+      <path d="M34 62 C10 62, 8 20, 30 16 C44 14, 46 32, 34 38 C40 44, 42 56, 34 62 Z" fill="url(#sqg)"/>
+      <ellipse cx="53" cy="53" rx="15" ry="17" fill="url(#sqg)"/>
+      <ellipse cx="59" cy="55" rx="8" ry="11" fill="#fde4c8"/>
+      <circle cx="62" cy="31" r="13" fill="url(#sqg)"/>
+      <path d="M54 21 L52 10 L61 19 Z M66 21 L71 10 L72 22 Z" fill="#b54809"/>
+      <circle cx="66" cy="29" r="2.6" fill="#1a120d"/><circle cx="66.8" cy="28.2" r="0.9" fill="#fff"/>
+      <circle cx="74" cy="33" r="2.2" fill="#2b1810"/>
+    </svg>`,
+
+    scarf: `<svg viewBox="0 0 100 80">
+      <rect x="22" y="18" width="56" height="19" rx="9" fill="#e63946" stroke="#a4161a" stroke-width="2"/>
+      <path d="M52 33 L68 33 L74 68 L56 68 Z" fill="#e63946" stroke="#a4161a" stroke-width="2"/>
+      <path d="M34 18 L34 37 M48 18 L48 37 M62 18 L62 37" stroke="#ffd166" stroke-width="4"/>
+      <path d="M55 48 L71 48 M56 58 L73 58" stroke="#ffd166" stroke-width="4"/>
+      <path d="M58 68 L58 75 M65 68 L65 75 M72 68 L72 75" stroke="#a4161a" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>`,
+
+    hat: `<svg viewBox="0 0 100 80">
+      <circle cx="50" cy="16" r="10" fill="#ffd166" stroke="#d97706" stroke-width="1.5"/>
+      <path d="M22 54 C22 25, 78 25, 78 54 Z" fill="#3a86ff" stroke="#1d4ed8" stroke-width="2"/>
+      <rect x="18" y="50" width="64" height="16" rx="7" fill="#ffd166" stroke="#d97706" stroke-width="2"/>
+      <path d="M30 50 L30 66 M42 50 L42 66 M54 50 L54 66 M66 50 L66 66" stroke="#e09f24" stroke-width="2"/>
+    </svg>`,
+
+    mittens: `<svg viewBox="0 0 100 80">
+      <g transform="translate(-14,0) rotate(-10 50 45)">
+        <rect x="34" y="20" width="26" height="38" rx="13" fill="#06d6a0" stroke="#048a66" stroke-width="2"/>
+        <ellipse cx="61" cy="40" rx="8" ry="5.5" transform="rotate(-25 61 40)" fill="#06d6a0" stroke="#048a66" stroke-width="2"/>
+        <rect x="32" y="53" width="30" height="12" rx="5" fill="#fff3c4" stroke="#d9a452" stroke-width="2"/>
+      </g>
+      <g transform="translate(18,4) rotate(12 50 45)">
+        <rect x="38" y="20" width="26" height="38" rx="13" fill="#06d6a0" stroke="#048a66" stroke-width="2"/>
+        <ellipse cx="37" cy="40" rx="8" ry="5.5" transform="rotate(25 37 40)" fill="#06d6a0" stroke="#048a66" stroke-width="2"/>
+        <rect x="36" y="53" width="30" height="12" rx="5" fill="#fff3c4" stroke="#d9a452" stroke-width="2"/>
+      </g>
+    </svg>`,
+
+    cucumber: `<svg viewBox="0 0 100 80">
+      <defs>
+        <linearGradient id="cucg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#69b842"/><stop offset="60%" stop-color="#2d7a2c"/><stop offset="100%" stop-color="#194a18"/></linearGradient>
+      </defs>
+      <g transform="rotate(-24 50 42)">
+        <rect x="14" y="30" width="72" height="24" rx="12" fill="url(#cucg)"/>
+        <g fill="#90d669" opacity="0.75">
+          <circle cx="28" cy="39" r="2"/><circle cx="42" cy="46" r="2"/><circle cx="55" cy="37" r="2"/>
+          <circle cx="68" cy="44" r="2"/><circle cx="36" cy="36" r="1.7"/><circle cx="61" cy="47" r="1.7"/>
+        </g>
+      </g>
+    </svg>`,
+
+    carrot: `<svg viewBox="0 0 100 80">
+      <defs>
+        <linearGradient id="crtg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ff9f1c"/><stop offset="100%" stop-color="#d95d0b"/></linearGradient>
+      </defs>
+      <path d="M67 25 L82 11 M69 27 L88 21 M66 23 L74 8" stroke="#2d9e48" stroke-width="5" stroke-linecap="round"/>
+      <path d="M18 65 L59 19 C67 16, 76 25, 72 33 Z" fill="url(#crtg)"/>
+      <path d="M48 33 L55 40 M37 44 L44 51 M29 54 L34 59" stroke="#b34405" stroke-width="2.2" stroke-linecap="round"/>
+    </svg>`,
+
+    tomato: `<svg viewBox="0 0 100 80">
+      <defs>
+        <radialGradient id="tomg" cx="35%" cy="30%" r="70%"><stop offset="0%" stop-color="#ff6b57"/><stop offset="60%" stop-color="#e02419"/><stop offset="100%" stop-color="#8c0c06"/></radialGradient>
+      </defs>
+      <ellipse cx="50" cy="47" rx="30" ry="25" fill="url(#tomg)"/>
+      <path d="M50 24 L36 18 L45 27 L34 31 L50 28 L66 31 L55 27 L64 18 Z" fill="#2d9e48"/>
+      <path d="M50 24 L50 12" stroke="#2d9e48" stroke-width="4" stroke-linecap="round"/>
+      <ellipse cx="36" cy="39" rx="6" ry="3.5" transform="rotate(-25 36 39)" fill="rgba(255,255,255,0.38)"/>
+    </svg>`,
+
+    auto: `<svg viewBox="0 0 100 80">
+      <defs>
+        <linearGradient id="autg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#3a86ff"/><stop offset="100%" stop-color="#1d4ed8"/></linearGradient>
+      </defs>
+      <path d="M24 41 L35 23 L66 23 L76 41 Z" fill="#e0f2fe" stroke="#1d4ed8" stroke-width="4" stroke-linejoin="round"/>
+      <rect x="12" y="39" width="76" height="22" rx="9" fill="url(#autg)"/>
+      <circle cx="84" cy="48" r="4" fill="#fde047"/>
+      <circle cx="30" cy="61" r="10" fill="#1e293b"/><circle cx="30" cy="61" r="4.8" fill="#e2e8f0"/>
+      <circle cx="70" cy="61" r="10" fill="#1e293b"/><circle cx="70" cy="61" r="4.8" fill="#e2e8f0"/>
+    </svg>`,
+
+    boat: `<svg viewBox="0 0 100 80">
+      <line x1="50" y1="12" x2="50" y2="54" stroke="#5c3a21" stroke-width="4"/>
+      <polygon points="50,14 50,48 78,48" fill="#ff595e"/>
+      <polygon points="48,20 48,48 25,48" fill="#ffd166"/>
+      <path d="M16 52 L84 52 L73 68 L27 68 Z" fill="#8d5524" stroke="#5c3a21" stroke-width="2"/>
+      <path d="M10 70 Q25 65 40 70 T70 70 T92 70" fill="none" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round"/>
+    </svg>`,
+
+    train: `<svg viewBox="0 0 100 80">
+      <rect x="14" y="22" width="26" height="35" rx="2" fill="#2d9e48"/>
+      <rect x="19" y="27" width="16" height="14" rx="2" fill="#bae6fd"/>
+      <rect x="40" y="33" width="42" height="24" rx="4" fill="#e63946"/>
+      <rect x="66" y="21" width="9" height="13" fill="#1e293b"/>
+      <path d="M82 47 L92 57 L82 57 Z" fill="#facc15"/>
+      <circle cx="26" cy="61" r="8" fill="#1e293b" stroke="#cbd5e1" stroke-width="2"/>
+      <circle cx="52" cy="61" r="8" fill="#1e293b" stroke="#cbd5e1" stroke-width="2"/>
+      <circle cx="72" cy="61" r="8" fill="#1e293b" stroke="#cbd5e1" stroke-width="2"/>
+    </svg>`,
+
+    plate: `<svg viewBox="0 0 100 80">
+      <defs>
+        <radialGradient id="pltg" cx="45%" cy="40%" r="60%"><stop offset="0%" stop-color="#fff8e8"/><stop offset="75%" stop-color="#e3eef5"/><stop offset="100%" stop-color="#b8d0e0"/></radialGradient>
+      </defs>
+      <circle cx="50" cy="42" r="30" fill="url(#pltg)" stroke="#6290c8" stroke-width="3"/>
+      <circle cx="50" cy="42" r="20" fill="none" stroke="#8fb8de" stroke-width="2" stroke-dasharray="5 4"/>
+    </svg>`,
+
+    spoon: `<svg viewBox="0 0 100 80">
+      <defs>
+        <linearGradient id="spng" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f8fafc"/><stop offset="55%" stop-color="#cbd5e1"/><stop offset="100%" stop-color="#64748b"/></linearGradient>
+      </defs>
+      <g transform="rotate(-35 50 42)">
+        <rect x="44" y="38" width="48" height="8" rx="4" fill="url(#spng)" stroke="#475569" stroke-width="1.4"/>
+        <ellipse cx="29" cy="42" rx="19" ry="12" fill="url(#spng)" stroke="#475569" stroke-width="1.6"/>
+        <ellipse cx="27" cy="40" rx="11" ry="6" fill="rgba(255,255,255,0.45)"/>
+      </g>
+    </svg>`,
+
+    cup: `<svg viewBox="0 0 100 80">
+      <defs>
+        <linearGradient id="cupg" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ff9f1c"/><stop offset="50%" stop-color="#ffd166"/><stop offset="100%" stop-color="#d97706"/></linearGradient>
+      </defs>
+      <path d="M72 34 C86 34, 86 58, 72 58" fill="none" stroke="#d97706" stroke-width="6.5" stroke-linecap="round"/>
+      <path d="M24 26 L72 26 L68 63 C67 69, 29 69, 28 63 Z" fill="url(#cupg)"/>
+      <ellipse cx="48" cy="26" rx="24" ry="6.5" fill="#7c3f16" stroke="#fff3c4" stroke-width="2.5"/>
+      <path d="M40 16 Q37 9 43 5 M54 15 Q51 8 57 4" stroke="rgba(255,255,255,0.8)" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+    </svg>`
+  };
+
+  /* ===================== 10 ПРОСТИХ ЗАВДАНЬ (4 по 2×2, 6 по 3×3) ===================== */
+  const TASKS = [
+    // 1. 2×2 — Домашні улюбленці (пряме твердження)
+    {
+      items: [
+        { art: 'dog', uk: 'Песик', ru: 'Собачка' },
+        { art: 'cat', uk: 'Котик', ru: 'Котик' }
+      ],
+      names: [
+        { uk: 'Мія', ru: 'Мия' },
+        { uk: 'Лев', ru: 'Лев' }
+      ],
+      solution: [1, 0],
+      clues: {
+        uk: ['У Мії живе котик.'],
+        ru: ['У Мии живёт котик.']
+      }
+    },
+    // 2. 2×2 — Фрукти (пряме твердження)
+    {
+      items: [
+        { art: 'apple', uk: 'Яблуко', ru: 'Яблоко' },
+        { art: 'pear', uk: 'Груша', ru: 'Груша' }
+      ],
+      names: [
+        { uk: 'Аня', ru: 'Аня' },
+        { uk: 'Тім', ru: 'Тим' }
+      ],
+      solution: [0, 1],
+      clues: {
+        uk: ['Тім їсть грушу.'],
+        ru: ['Тим ест грушу.']
+      }
+    },
+    // 3. 2×2 — Іграшки (просте заперечення «не»)
+    {
+      items: [
+        { art: 'car', uk: 'Машинка', ru: 'Машинка' },
+        { art: 'ball', uk: "М'яч", ru: 'Мяч' }
+      ],
+      names: [
+        { uk: 'Оля', ru: 'Оля' },
+        { uk: 'Макс', ru: 'Макс' }
+      ],
+      solution: [1, 0],
+      clues: {
+        uk: ['Оля не грає машинкою.'],
+        ru: ['Оля не играет машинкой.']
+      }
+    },
+    // 4. 2×2 — Погода (проста асоціація)
+    {
+      items: [
+        { art: 'sunglasses', uk: 'Окуляри', ru: 'Очки' },
+        { art: 'umbrella', uk: 'Парасолька', ru: 'Зонтик' }
+      ],
+      names: [
+        { uk: 'Яна', ru: 'Яна' },
+        { uk: 'Нік', ru: 'Ник' }
+      ],
+      solution: [1, 0],
+      clues: {
+        uk: ['Нік узяв окуляри від сонця.'],
+        ru: ['Ник взял очки от солнца.']
+      }
+    },
+    // 5. 3×3 — Солодощі (два прямих твердження)
+    {
+      items: [
+        { art: 'cake', uk: 'Тортик', ru: 'Тортик' },
+        { art: 'candy', uk: 'Цукерка', ru: 'Конфета' },
+        { art: 'icecream', uk: 'Морозиво', ru: 'Мороженое' }
+      ],
+      names: [
+        { uk: 'Кіра', ru: 'Кира' },
+        { uk: 'Гліб', ru: 'Глеб' },
+        { uk: 'Мія', ru: 'Мия' }
+      ],
+      solution: [2, 0, 1],
+      clues: {
+        uk: ['Кіра їсть морозиво.', 'У Гліба є тортик.'],
+        ru: ['Кира ест мороженое.', 'У Глеба есть тортик.']
+      }
+    },
+    // 6. 3×3 — Лісові тварини (одне пряме + одна ознака)
+    {
+      items: [
+        { art: 'rabbit', uk: 'Зайчик', ru: 'Зайчик' },
+        { art: 'hedgehog', uk: 'Їжачок', ru: 'Ёжик' },
+        { art: 'squirrel', uk: 'Білочка', ru: 'Белочка' }
+      ],
+      names: [
+        { uk: 'Лев', ru: 'Лев' },
+        { uk: 'Аня', ru: 'Аня' },
+        { uk: 'Тім', ru: 'Тим' }
+      ],
+      solution: [1, 2, 0],
+      clues: {
+        uk: ['Аня намалювала білочку.', 'Тваринка Лева має колючки.'],
+        ru: ['Аня нарисовала белочку.', 'Животное Льва имеет иголки.']
+      }
+    },
+    // 7. 3×3 — Теплий одяг (два прямих твердження)
+    {
+      items: [
+        { art: 'scarf', uk: 'Шарф', ru: 'Шарф' },
+        { art: 'hat', uk: 'Шапка', ru: 'Шапка' },
+        { art: 'mittens', uk: 'Рукавиці', ru: 'Варежки' }
+      ],
+      names: [
+        { uk: 'Оля', ru: 'Оля' },
+        { uk: 'Макс', ru: 'Макс' },
+        { uk: 'Яна', ru: 'Яна' }
+      ],
+      solution: [1, 0, 2],
+      clues: {
+        uk: ['Оля одягла шапку.', "Макс зав'язав шарф."],
+        ru: ['Оля надела шапку.', 'Макс завязал шарф.']
+      }
+    },
+    // 8. 3×3 — Овочі (кольори)
+    {
+      items: [
+        { art: 'cucumber', uk: 'Огірок', ru: 'Огурец' },
+        { art: 'carrot', uk: 'Морква', ru: 'Морковь' },
+        { art: 'tomato', uk: 'Помідор', ru: 'Помидор' }
+      ],
+      names: [
+        { uk: 'Нік', ru: 'Ник' },
+        { uk: 'Кіра', ru: 'Кира' },
+        { uk: 'Гліб', ru: 'Глеб' }
+      ],
+      solution: [1, 2, 0],
+      clues: {
+        uk: ['Овоч Кіри — червоний.', 'Гліб любить зелене.'],
+        ru: ['Овощ Киры — красный.', 'Глеб любит зелёное.']
+      }
+    },
+    // 9. 3×3 — Транспорт (ознака + «не»)
+    {
+      items: [
+        { art: 'auto', uk: 'Авто', ru: 'Авто' },
+        { art: 'boat', uk: 'Човен', ru: 'Лодка' },
+        { art: 'train', uk: 'Потяг', ru: 'Поезд' }
+      ],
+      names: [
+        { uk: 'Мія', ru: 'Мия' },
+        { uk: 'Лев', ru: 'Лев' },
+        { uk: 'Аня', ru: 'Аня' }
+      ],
+      solution: [1, 0, 2],
+      clues: {
+        uk: ['Мія пливе по воді.', 'Лев не їде потягом.'],
+        ru: ['Мия плывёт по воде.', 'Лев не едет поездом.']
+      }
+    },
+    // 10. 3×3 — Посуд (ознака + «не»)
+    {
+      items: [
+        { art: 'plate', uk: 'Тарілка', ru: 'Тарелка' },
+        { art: 'spoon', uk: 'Ложка', ru: 'Ложка' },
+        { art: 'cup', uk: 'Чашка', ru: 'Чашка' }
+      ],
+      names: [
+        { uk: 'Тім', ru: 'Тим' },
+        { uk: 'Оля', ru: 'Оля' },
+        { uk: 'Макс', ru: 'Макс' }
+      ],
+      solution: [2, 0, 1],
+      clues: {
+        uk: ["З предмета Тіма п'ють чай.", 'Оля не тримає ложку.'],
+        ru: ['Из предмета Тима пьют чай.', 'Оля не держит ложку.']
+      }
+    }
+  ];
+
+  /* ===================== СТАН ГРИ ТА РЕНДЕРИНГ ===================== */
+  let lang = 'uk';
+  let taskIdx = 0;
+  let gridState = [];
+  let solved = false;
+  let autoNextTimer = null;
+
+  const stageEl = document.getElementById('stage');
+  const cluesEl = document.getElementById('clues-board');
+  const gridEl = document.getElementById('logic-grid');
+  const langBtn = document.getElementById('lang-btn');
+  const nextBtn = document.getElementById('next-btn');
+
+  const YES_SVG = `<svg class="token-svg" viewBox="0 0 48 48">
+    <circle cx="24" cy="24" r="21" fill="#3b9426" stroke="#ecffc4" stroke-width="3.5"/>
+    <path d="M13 24.5 L20.5 32 L35 16.5" fill="none" stroke="#fffef2" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>`;
+  const NO_SVG = `<svg class="token-svg" viewBox="0 0 48 48">
+    <path d="M13 13 L35 35 M35 13 L13 35" fill="none" stroke="#a62a1b" stroke-width="6.5" stroke-linecap="round"/>
+  </svg>`;
+
+  function initTaskState() {
+    const n = TASKS[taskIdx].names.length;
+    gridState = Array.from({ length: n }, () => Array(n).fill(0));
+    solved = false;
+    if (autoNextTimer) { clearTimeout(autoNextTimer); autoNextTimer = null; }
+  }
+
+  function renderTask() {
+    const task = TASKS[taskIdx];
+    const n = task.names.length;
+
+    cluesEl.innerHTML = '';
+    task.clues[lang].forEach((text, i) => {
+      const card = document.createElement('div');
+      card.className = 'clue-card';
+      card.innerHTML = `<span class="clue-pin">${i + 1}</span>${text}`;
+      card.addEventListener('click', () => {
+        card.classList.toggle('dimmed');
+        playTone(620, 'sine', 0.06, 0.06);
+      });
+      cluesEl.appendChild(card);
+    });
+
+    gridEl.innerHTML = '';
+    gridEl.style.gridTemplateColumns = `minmax(125px, 0.95fr) repeat(${n}, 1fr)`;
+
+    const corner = document.createElement('div');
+    corner.className = 'corner-seal';
+    corner.innerHTML = `<svg width="56" height="56" viewBox="0 0 60 60">
+      <circle cx="30" cy="30" r="14" fill="#ffd166" stroke="#f59e0b" stroke-width="2.5"/>
+      <g stroke="#fff3c4" stroke-width="4" stroke-linecap="round">
+        <line x1="30" y1="6" x2="30" y2="12"/><line x1="30" y1="48" x2="30" y2="54"/>
+        <line x1="6" y1="30" x2="12" y2="30"/><line x1="48" y1="30" x2="54" y2="30"/>
+        <line x1="13" y1="13" x2="17" y2="17"/><line x1="43" y1="43" x2="47" y2="47"/>
+        <line x1="47" y1="13" x2="43" y2="17"/><line x1="17" y1="43" x2="13" y2="47"/>
+      </g>
+    </svg>`;
+    gridEl.appendChild(corner);
+
+    task.items.forEach((item, c) => {
+      const col = document.createElement('div');
+      col.className = 'col-header';
+      col.dataset.col = c;
+      col.innerHTML = `
+        <div class="item-art">${ART[item.art]}</div>
+        <div class="item-label">${item[lang]}</div>
+      `;
+      gridEl.appendChild(col);
+    });
+
+    task.names.forEach((person, r) => {
+      const rh = document.createElement('div');
+      rh.className = 'row-header';
+      rh.dataset.row = r;
+      rh.textContent = person[lang];
+      gridEl.appendChild(rh);
+
+      for (let c = 0; c < n; c++) {
+        const cell = document.createElement('div');
+        cell.className = 'cell';
+        cell.dataset.r = r;
+        cell.dataset.c = c;
+        updateCellVisual(cell, gridState[r][c]);
+
+        cell.addEventListener('click', (e) => handleCellClick(r, c, cell, e, false));
+        cell.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          handleCellClick(r, c, cell, e, true);
+        });
+        gridEl.appendChild(cell);
+      }
+    });
+
+    refreshHighlights();
+  }
+
+  function updateCellVisual(cell, val) {
+    cell.classList.remove('state-yes', 'state-no', 'wrong-shake');
+    if (val === 1) {
+      cell.classList.add('state-yes');
+      cell.innerHTML = YES_SVG;
+    } else if (val === 2) {
+      cell.classList.add('state-no');
+      cell.innerHTML = NO_SVG;
+    } else {
+      cell.innerHTML = '';
+    }
+  }
+
+  function handleCellClick(r, c, cell, e, rightClick) {
+    if (solved) return;
+    const rect = cell.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+
+    if (rightClick) {
+      gridState[r][c] = gridState[r][c] === 2 ? 0 : 2;
+      gridState[r][c] === 2 ? SFX.stampNo() : SFX.clear();
+    } else {
+      gridState[r][c] = (gridState[r][c] + 1) % 3;
+      if (gridState[r][c] === 1) {
+        SFX.stampYes();
+        spawnClickBurst(cx, cy, '#a9eb54');
+      } else if (gridState[r][c] === 2) {
+        SFX.stampNo();
+      } else {
+        SFX.clear();
+      }
+    }
+
+    updateCellVisual(cell, gridState[r][c]);
+    refreshHighlights();
+    checkSolution();
+  }
+
+  function refreshHighlights() {
+    const n = TASKS[taskIdx].names.length;
+    for (let r = 0; r < n; r++) {
+      const rh = gridEl.querySelector(`.row-header[data-row="${r}"]`);
+      if (rh) rh.classList.toggle('row-done', gridState[r].includes(1));
+    }
+    for (let c = 0; c < n; c++) {
+      const ch = gridEl.querySelector(`.col-header[data-col="${c}"]`);
+      const hasYes = gridState.some(row => row[c] === 1);
+      if (ch) ch.classList.toggle('matched', hasYes);
+    }
+  }
+
+  function checkSolution() {
+    const task = TASKS[taskIdx];
+    const n = task.names.length;
+
+    let totalYes = 0;
+    let onePerRow = true;
+    for (let r = 0; r < n; r++) {
+      const cnt = gridState[r].filter(v => v === 1).length;
+      totalYes += cnt;
+      if (cnt !== 1) onePerRow = false;
+    }
+    if (!onePerRow || totalYes !== n) return;
+
+    const wrongCells = [];
+    for (let r = 0; r < n; r++) {
+      const chosenCol = gridState[r].indexOf(1);
+      if (chosenCol !== task.solution[r]) {
+        wrongCells.push([r, chosenCol]);
+      }
+    }
+
+    if (wrongCells.length === 0) {
+      solved = true;
+      SFX.win(taskIdx);
+      spawnWinCelebration(taskIdx);
+      gridEl.querySelectorAll('.col-header').forEach(ch => ch.classList.add('celebrate'));
+      autoNextTimer = setTimeout(() => goToNextTask(true), 2800);
+    } else {
+      SFX.wrong();
+      wrongCells.forEach(([r, c]) => {
+        const cell = gridEl.querySelector(`.cell[data-r="${r}"][data-c="${c}"]`);
+        if (cell) {
+          cell.classList.remove('wrong-shake');
+          void cell.offsetWidth;
+          cell.classList.add('wrong-shake');
+        }
+      });
+    }
+  }
+
+  function goToNextTask(silent = false) {
+    if (!silent) SFX.page();
+    stageEl.classList.add('switching');
+    setTimeout(() => {
+      taskIdx = (taskIdx + 1) % TASKS.length;
+      initTaskState();
+      renderTask();
+      stageEl.classList.remove('switching');
+    }, 260);
+  }
+
+  langBtn.addEventListener('click', () => {
+    SFX.page();
+    lang = lang === 'uk' ? 'ru' : 'uk';
+    langBtn.textContent = lang === 'uk' ? 'УКР' : 'РУС';
+    renderTask();
+  });
+
+  nextBtn.addEventListener('click', () => goToNextTask(false));
+
+  window.addEventListener('resize', resizeCanvases);
+  resizeCanvases();
+  initTaskState();
+  renderTask();
+
+  function loop(t) {
+    drawMeadowBackground(t);
+    updateFx(t);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
