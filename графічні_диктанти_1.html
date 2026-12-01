@@ -1,0 +1,2272 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Графічні диктанти</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #87ceeb;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    touch-action: none;
+  }
+
+  /* Живий фон галявини */
+  #bgCanvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  /* Головний контейнер */
+  #app {
+    position: relative;
+    z-index: 1;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.8vh 1.5vw;
+    gap: 1.4vw;
+  }
+
+  /* Дерев'яна планшетка-мольберт */
+  #boardFrame {
+    position: relative;
+    flex: 1;
+    max-width: calc(100vw - 116px);
+    height: 92vh;
+    background: linear-gradient(145deg, #c98a4b 0%, #a56731 45%, #844d1e 100%);
+    border-radius: 28px;
+    padding: 16px;
+    box-shadow:
+      0 22px 45px rgba(48, 34, 14, 0.35),
+      inset 0 3px 6px rgba(255, 228, 185, 0.45),
+      inset 0 -5px 10px rgba(68, 36, 10, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Металевий затискач зверху планшетки */
+  #boardFrame::before {
+    content: '';
+    position: absolute;
+    top: -10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 130px;
+    height: 24px;
+    background: linear-gradient(180deg, #e7c98b 0%, #b5893e 55%, #7c5820 100%);
+    border-radius: 10px 10px 6px 6px;
+    box-shadow: 0 5px 10px rgba(0,0,0,0.28), inset 0 2px 3px rgba(255,255,255,0.6);
+    z-index: 3;
+  }
+
+  /* Великий постійний номер диктанту на планшетці */
+  #dictationBadge {
+    position: absolute;
+    top: -14px;
+    left: 26px;
+    z-index: 6;
+    padding: 6px 22px;
+    border-radius: 18px;
+    background: linear-gradient(160deg, #ffe28a 0%, #e5a332 55%, #c27816 100%);
+    border: 4px solid #fff5d6;
+    color: #3d2207;
+    font-size: clamp(26px, 3.1vw, 42px);
+    font-weight: 900;
+    line-height: 1.05;
+    letter-spacing: 1px;
+    box-shadow:
+      0 8px 18px rgba(58, 34, 8, 0.35),
+      inset 0 2px 4px rgba(255, 255, 255, 0.75);
+    pointer-events: none;
+  }
+
+  /* Теплий пергаментний папір */
+  #paperWrap {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border-radius: 18px;
+    overflow: hidden;
+    background: radial-gradient(circle at 30% 25%, #fcf5e3 0%, #f6ead0 65%, #eeddbb 100%);
+    box-shadow:
+      inset 0 0 28px rgba(139, 98, 44, 0.16),
+      0 2px 6px rgba(0, 0, 0, 0.18);
+  }
+
+  #gameCanvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+
+  /* Бічна панель іконок */
+  #toolbar {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 78px;
+    z-index: 15;
+  }
+
+  .tool-btn {
+    width: 60px;
+    height: 60px;
+    border-radius: 19px;
+    border: 3px solid rgba(255, 245, 220, 0.78);
+    background: linear-gradient(160deg, #f3d6a4 0%, #d49d56 100%);
+    box-shadow:
+      0 7px 16px rgba(55, 35, 12, 0.28),
+      inset 0 2px 4px rgba(255, 250, 235, 0.7),
+      inset 0 -3px 6px rgba(120, 72, 20, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+    outline: none;
+    position: relative;
+    color: #3b250e;
+    font-weight: 800;
+    font-size: 16px;
+  }
+
+  .tool-btn:hover {
+    transform: translateY(-2px) scale(1.05);
+    filter: brightness(1.05);
+  }
+
+  .tool-btn:active {
+    transform: translateY(2px) scale(0.95);
+    box-shadow: 0 3px 8px rgba(55, 35, 12, 0.25);
+  }
+
+  .tool-btn svg {
+    width: 32px;
+    height: 32px;
+    pointer-events: none;
+  }
+
+  /* Підказка (tooltip) при наведенні на кнопку */
+  .tool-btn::after {
+    content: attr(data-tip);
+    position: absolute;
+    right: calc(100% + 14px);
+    top: 50%;
+    transform: translateY(-50%) translateX(8px);
+    background: linear-gradient(155deg, #4b3117 0%, #2e1d0c 100%);
+    color: #fff6e0;
+    padding: 8px 14px;
+    border-radius: 14px;
+    border: 2px solid #e6be82;
+    font-size: 15px;
+    font-weight: 700;
+    white-space: nowrap;
+    box-shadow: 0 8px 20px rgba(34, 20, 6, 0.35);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    z-index: 30;
+  }
+
+  .tool-btn:hover::after {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0);
+  }
+
+  /* Кнопка інформації / диктанту (бірюзова) */
+  .tool-btn.info-btn {
+    width: 68px;
+    height: 68px;
+    border-radius: 22px;
+    background: linear-gradient(155deg, #43d3c8 0%, #1d9a94 100%);
+    border-color: #d6faf6;
+    box-shadow:
+      0 10px 22px rgba(17, 102, 98, 0.42),
+      inset 0 3px 5px rgba(255, 255, 255, 0.55);
+  }
+
+  /* Легка пульсація кнопки диктанту, поки її не відкрили */
+  .tool-btn.info-btn.pulse-attention {
+    animation: infoPulse 1.8s infinite ease-in-out;
+  }
+
+  @keyframes infoPulse {
+    0%, 100% {
+      box-shadow: 0 0 0 0 rgba(67, 211, 200, 0.75), 0 10px 22px rgba(17, 102, 98, 0.42);
+      transform: scale(1);
+    }
+    50% {
+      box-shadow: 0 0 0 14px rgba(67, 211, 200, 0), 0 12px 26px rgba(17, 102, 98, 0.5);
+      transform: scale(1.06);
+    }
+  }
+
+  /* Активний рівень */
+  .tool-btn.active-lvl {
+    background: linear-gradient(155deg, #ffbe4f 0%, #e87a24 100%);
+    border-color: #fff3d6;
+    box-shadow:
+      0 0 0 4px rgba(255, 196, 86, 0.45),
+      0 8px 18px rgba(160, 72, 12, 0.38);
+  }
+
+  /* Кнопка Далі */
+  .tool-btn.next-btn {
+    background: linear-gradient(155deg, #7cd957 0%, #44a832 100%);
+    border-color: #e2f9d4;
+  }
+
+  /* Кнопка швидкого перегляду малюнка */
+  .tool-btn.preview-btn {
+    background: linear-gradient(155deg, #b388ff 0%, #7444d6 100%);
+    border-color: #ede4ff;
+  }
+
+  .tool-btn.preview-btn.active-preview {
+    background: linear-gradient(155deg, #9c64ff 0%, #5b28c4 100%);
+    box-shadow:
+      0 0 0 4px rgba(179, 136, 255, 0.55),
+      0 8px 18px rgba(82, 34, 168, 0.42);
+  }
+
+  /* Кнопка підказки */
+  .tool-btn.hint-btn {
+    background: linear-gradient(155deg, #ffe36e 0%, #e5a922 100%);
+    border-color: #fff8d6;
+  }
+
+  /* Кнопка мови */
+  .tool-btn.lang-btn {
+    height: 44px;
+    border-radius: 14px;
+    font-size: 15px;
+    letter-spacing: 0.5px;
+    background: linear-gradient(160deg, #fae8c3 0%, #dfb06c 100%);
+  }
+
+  .tool-btn.muted {
+    opacity: 0.65;
+    filter: grayscale(0.4);
+  }
+
+  .divider {
+    width: 42px;
+    height: 3px;
+    border-radius: 2px;
+    background: rgba(112, 70, 26, 0.28);
+  }
+
+  /* Повноекранне вікно диктанту */
+  #dictationModal {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: rgba(58, 40, 18, 0.58);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2.2vh 2.2vw;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+  }
+
+  #dictationModal.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  #scrollSheet {
+    position: relative;
+    width: 95vw;
+    height: 94vh;
+    background: radial-gradient(circle at 50% 30%, #fcf4e0 0%, #f3e2be 70%, #e6cea0 100%);
+    border: 8px solid #b57b3c;
+    border-radius: 34px;
+    box-shadow:
+      0 26px 60px rgba(32, 20, 8, 0.5),
+      inset 0 0 40px rgba(148, 98, 38, 0.22);
+    padding: 28px 34px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  #closeModalBtn {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    border: 4px solid #fff2dc;
+    background: linear-gradient(155deg, #f26d5b 0%, #c93b2b 100%);
+    box-shadow: 0 8px 18px rgba(120, 26, 16, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 10;
+    transition: transform 0.14s ease;
+  }
+
+  #closeModalBtn:hover { transform: scale(1.07); }
+  #closeModalBtn:active { transform: scale(0.94); }
+
+  /* Великий номер диктанту у повноекранному вікні */
+  #modalNumberBadge {
+    align-self: center;
+    flex-shrink: 0;
+    margin-bottom: 14px;
+    padding: 8px 34px;
+    border-radius: 22px;
+    background: linear-gradient(160deg, #ffe28a 0%, #e5a332 60%, #c27816 100%);
+    border: 4px solid #fff5d6;
+    color: #3d2207;
+    font-size: clamp(32px, 4.4vw, 56px);
+    font-weight: 900;
+    line-height: 1.05;
+    letter-spacing: 1.5px;
+    box-shadow:
+      0 8px 20px rgba(84, 48, 12, 0.28),
+      inset 0 2px 5px rgba(255, 255, 255, 0.75);
+  }
+
+  #stepsGrid {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+    gap: 16px;
+    align-content: start;
+    justify-items: center;
+    overflow-y: auto;
+    padding: 8px 14px 14px 14px;
+  }
+
+  .step-card {
+    width: 100%;
+    min-height: 116px;
+    background: linear-gradient(160deg, #fffaf0 0%, #f5e5c3 100%);
+    border: 3px solid #d5ab6e;
+    border-radius: 24px;
+    box-shadow: 0 7px 16px rgba(102, 68, 24, 0.16), inset 0 2px 4px rgba(255,255,255,0.85);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 14px 16px;
+    cursor: pointer;
+    position: relative;
+    transition: transform 0.14s ease, opacity 0.18s ease, background 0.18s ease;
+  }
+
+  .step-card:hover {
+    transform: translateY(-3px) scale(1.03);
+  }
+
+  .step-card.checked {
+    opacity: 0.42;
+    background: linear-gradient(160deg, #e5ecd9 0%, #d4e2c2 100%);
+    border-color: #8ab86c;
+    transform: scale(0.96);
+  }
+
+  .step-card .step-order {
+    position: absolute;
+    top: 8px;
+    left: 11px;
+    font-size: 14px;
+    font-weight: 800;
+    color: #9e7540;
+    background: rgba(213, 171, 110, 0.25);
+    padding: 2px 8px;
+    border-radius: 10px;
+  }
+
+  .step-card .step-num {
+    font-size: clamp(2.5rem, 4.4vw, 3.8rem);
+    font-weight: 900;
+    color: #3a2b1c;
+    line-height: 1;
+  }
+
+  .step-card .step-arrow {
+    width: clamp(48px, 4.6vw, 64px);
+    height: clamp(48px, 4.6vw, 64px);
+    flex-shrink: 0;
+  }
+
+  .step-card .check-badge {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: #4caf50;
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .step-card.checked .check-badge {
+    display: flex;
+  }
+
+  /* Адаптація під портретні планшети/екрани */
+  @media (max-aspect-ratio: 1/1) {
+    #app {
+      flex-direction: column;
+      padding: 1.5vh 2vw;
+    }
+    #boardFrame {
+      max-width: 96vw;
+      width: 96vw;
+      height: calc(100vh - 102px);
+    }
+    #toolbar {
+      flex-direction: row;
+      width: 100%;
+      height: 70px;
+      gap: 8px;
+    }
+    .tool-btn {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+    }
+    .tool-btn.info-btn {
+      width: 54px;
+      height: 54px;
+    }
+    .tool-btn.lang-btn {
+      width: 48px;
+      height: 48px;
+      font-size: 13px;
+    }
+    .tool-btn::after {
+      right: auto;
+      left: 50%;
+      top: auto;
+      bottom: calc(100% + 12px);
+      transform: translateX(-50%) translateY(6px);
+    }
+    .tool-btn:hover::after {
+      transform: translateX(-50%) translateY(0);
+    }
+    .divider {
+      width: 3px;
+      height: 32px;
+    }
+  }
+</style>
+</head>
+<body>
+
+<!-- Живий фон: літня сонячна галявина -->
+<canvas id="bgCanvas"></canvas>
+
+<!-- Основний інтерфейс -->
+<div id="app">
+  <div id="boardFrame">
+    <div id="dictationBadge">№ 1</div>
+    <div id="paperWrap">
+      <canvas id="gameCanvas"></canvas>
+    </div>
+  </div>
+
+  <!-- Панель іконок з підказками при наведенні -->
+  <div id="toolbar">
+    <!-- Кнопка інформації: повноекранний диктант -->
+    <button class="tool-btn info-btn pulse-attention" id="btnInfo" data-tip="Диктант (кроки)" aria-label="Dictation">
+      <svg viewBox="0 0 48 48" fill="none">
+        <circle cx="24" cy="13" r="4.3" fill="#ffffff"/>
+        <rect x="20.2" y="21" width="7.6" height="17" rx="3.8" fill="#ffffff"/>
+      </svg>
+    </button>
+
+    <div class="divider"></div>
+
+    <!-- Рівень 1: без діагоналей (4 напрямки) -->
+    <button class="tool-btn active-lvl" id="btnLvl1" data-tip="Без діагоналей (4 напрямки)" aria-label="Level 1">
+      <svg viewBox="0 0 48 48" fill="none" stroke="#3b250e" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M24 7v34M7 24h34"/>
+        <path d="M18 13l6-6 6 6M18 35l6 6 6-6M13 18l-6 6 6 6M35 18l6 6-6 6"/>
+      </svg>
+    </button>
+
+    <!-- Рівень 2: з діагоналями (8 напрямків) -->
+    <button class="tool-btn" id="btnLvl2" data-tip="З діагоналями (8 напрямків)" aria-label="Level 2">
+      <svg viewBox="0 0 48 48" fill="none" stroke="#3b250e" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M24 7v34M7 24h34M12 12l24 24M36 12L12 36"/>
+        <path d="M20 11l4-4 4 4M20 37l4 4 4-4M11 20l-4 4 4 4M37 20l4 4-4 4"/>
+        <path d="M12 18v-6h6M36 18v-6h-6M12 30v6h6M36 30v6h-6"/>
+      </svg>
+    </button>
+
+    <!-- Кнопка Далі -->
+    <button class="tool-btn next-btn" id="btnNext" data-tip="Наступний диктант" aria-label="Next">
+      <svg viewBox="0 0 48 48" fill="none">
+        <path d="M15 11.5v25c0 2 2.2 3.2 3.9 2.1l18.5-12.5c1.5-1 1.5-3.2 0-4.2L18.9 9.4C17.2 8.3 15 9.5 15 11.5z" fill="#ffffff"/>
+      </svg>
+    </button>
+
+    <!-- Швидкий перегляд готового малюнка -->
+    <button class="tool-btn preview-btn" id="btnPreview" data-tip="Переглянути малюнок" aria-label="Preview">
+      <svg viewBox="0 0 48 48" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6 24s7-12 18-12 18 12 18 12-7 12-18 12S6 24 6 24z"/>
+        <circle cx="24" cy="24" r="5.5" fill="#ffffff"/>
+      </svg>
+    </button>
+
+    <div class="divider"></div>
+
+    <!-- Підказка (лампочка) -->
+    <button class="tool-btn hint-btn" id="btnHint" data-tip="Підказка точки" aria-label="Hint">
+      <svg viewBox="0 0 48 48" fill="none" stroke="#4a2e08" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M18 33h12M19.5 38h9M24 8a11 11 0 0 0-7 19.5c1.3 1.1 2 2.5 2 4.5h10c0-2 .7-3.4 2-4.5A11 11 0 0 0 24 8z" fill="#fff6c2"/>
+      </svg>
+    </button>
+
+    <!-- Скасувати крок (Undo) -->
+    <button class="tool-btn" id="btnUndo" data-tip="Крок назад" aria-label="Undo">
+      <svg viewBox="0 0 48 48" fill="none" stroke="#3b250e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 20h15a9 9 0 1 1 0 18h-7"/>
+        <path d="M21 13l-8 7 8 7"/>
+      </svg>
+    </button>
+
+    <!-- Очистити поле -->
+    <button class="tool-btn" id="btnClear" data-tip="Очистити поле" aria-label="Clear">
+      <svg viewBox="0 0 48 48" fill="none" stroke="#3b250e" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 15h24M19 15v-3a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v3"/>
+        <path d="M15 15l2 22a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3l2-22"/>
+        <path d="M21 22v11M27 22v11"/>
+      </svg>
+    </button>
+
+    <!-- Звук -->
+    <button class="tool-btn" id="btnSound" data-tip="Звук" aria-label="Sound">
+      <svg id="iconSoundOn" viewBox="0 0 48 48" fill="none" stroke="#3b250e" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M11 19h7l10-8v26l-10-8h-7z" fill="#fff5df"/>
+        <path d="M33 17a9 9 0 0 1 0 14M37 13a15 15 0 0 1 0 22"/>
+      </svg>
+      <svg id="iconSoundOff" style="display:none" viewBox="0 0 48 48" fill="none" stroke="#3b250e" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M11 19h7l10-8v26l-10-8h-7z" fill="#fff5df"/>
+        <path d="M33 19l8 10M41 19l-8 10"/>
+      </svg>
+    </button>
+
+    <!-- Перемикач мови підказок -->
+    <button class="tool-btn lang-btn" id="btnLang" data-tip="Мова" aria-label="Language">укр</button>
+  </div>
+</div>
+
+<!-- Повноекранний диктант -->
+<div id="dictationModal">
+  <div id="scrollSheet">
+    <button id="closeModalBtn" aria-label="Close">
+      <svg width="32" height="32" viewBox="0 0 36 36" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round">
+        <path d="M9 9l18 18M27 9L9 27"/>
+      </svg>
+    </button>
+    <div id="modalNumberBadge">№ 1</div>
+    <div id="stepsGrid"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================
+     1. МОВА ПІДКАЗОК (УКР / РУС)
+  ========================================================= */
+  let lang = 'uk';
+  const TIPS = {
+    uk: {
+      btnInfo:    'Відкрити диктант (кроки)',
+      btnLvl1:    'Рівень 1: без діагоналей',
+      btnLvl2:    'Рівень 2: з діагоналями',
+      btnNext:    'Наступний диктант',
+      btnPreview: 'Швидкий перегляд малюнків',
+      btnHint:    'Підказка наступної точки',
+      btnUndo:    'Крок назад',
+      btnClear:   'Очистити поле',
+      btnSound:   'Звук увімк. / вимк.',
+      btnLang:    'Змінити мову'
+    },
+    ru: {
+      btnInfo:    'Открыть диктант (шаги)',
+      btnLvl1:    'Уровень 1: без диагоналей',
+      btnLvl2:    'Уровень 2: с диагоналями',
+      btnNext:    'Следующий диктант',
+      btnPreview: 'Быстрый просмотр рисунков',
+      btnHint:    'Подсказка следующей точки',
+      btnUndo:    'Шаг назад',
+      btnClear:   'Очистить поле',
+      btnSound:   'Звук вкл. / выкл.',
+      btnLang:    'Сменить язык'
+    }
+  };
+
+  function applyLanguage() {
+    const dict = TIPS[lang];
+    Object.keys(dict).forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.setAttribute('data-tip', dict[id]);
+    });
+    document.getElementById('btnLang').textContent = lang === 'uk' ? 'укр' : 'рус';
+  }
+
+  /* =========================================================
+     2. ЗВУКОВИЙ РУШІЙ (WEB AUDIO API)
+  ========================================================= */
+  let audioCtx = null;
+  let soundEnabled = true;
+
+  function initAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+  }
+
+  function playPencilSound(stepCount = 1) {
+    if (!soundEnabled) return;
+    initAudio();
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'triangle';
+    const baseFreq = 320 + Math.min(stepCount, 6) * 45 + (Math.random() * 30 - 15);
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.25, now + 0.06);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.09, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.085);
+  }
+
+  function playSoftClick(freq = 520) {
+    if (!soundEnabled) return;
+    initAudio();
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.75, now + 0.06);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.075);
+  }
+
+  function playCelebrationMelody(variant = 0) {
+    if (!soundEnabled) return;
+    initAudio();
+    if (!audioCtx) return;
+    const melodies = [
+      [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5],
+      [587.33, 739.99, 880.00, 1174.66, 880.00, 1174.66],
+      [440.00, 554.37, 659.25, 880.00, 1108.73, 880.00],
+      [523.25, 587.33, 659.25, 783.99, 880.00, 1046.5]
+    ];
+    const notes = melodies[variant % melodies.length];
+    const now = audioCtx.currentTime;
+    notes.forEach((freq, i) => {
+      const t = now + i * 0.11;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = variant % 2 === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.14, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + 0.45);
+    });
+  }
+
+  /* =========================================================
+     3. НАПРЯМКИ ТА БАЗА З 20 МАТЕМАТИЧНО ЗАМКНЕНИХ ДИКТАНТІВ
+  ========================================================= */
+  const DIRS = {
+    R:  { dx:  1, dy:  0, angle:   0, color: '#2b7de9' },
+    L:  { dx: -1, dy:  0, angle: 180, color: '#e65c4f' },
+    U:  { dx:  0, dy: -1, angle: -90, color: '#2ca568' },
+    D:  { dx:  0, dy:  1, angle:  90, color: '#e69524' },
+    UR: { dx:  1, dy: -1, angle: -45, color: '#8e5ce6' },
+    UL: { dx: -1, dy: -1, angle:-135, color: '#d94d93' },
+    DR: { dx:  1, dy:  1, angle:  45, color: '#1ea3a3' },
+    DL: { dx: -1, dy:  1, angle: 135, color: '#c46c2b' }
+  };
+
+  // РІВЕНЬ 1: 10 диктантів БЕЗ ДІАГОНАЛЕЙ (постійні унікальні номери 1–10)
+  const LEVEL1_DICTATIONS = [
+    {
+      num: 1, id: 'cat', start: [2, 2],
+      steps: [['R',1],['D',1],['R',1],['U',1],['R',1],['D',3],['R',3],['U',2],['R',1],['D',6],['L',1],['U',2],['L',3],['D',2],['L',1],['U',2],['L',1],['U',2],['L',1],['U',3]]
+    },
+    {
+      num: 2, id: 'elephant', start: [2, 4],
+      steps: [['R',2],['U',1],['R',1],['D',1],['R',4],['D',1],['R',1],['D',2],['L',1],['D',2],['L',2],['U',2],['L',2],['D',2],['L',2],['U',3],['L',1],['D',2],['L',1],['U',3],['R',1],['U',1]]
+    },
+    {
+      num: 3, id: 'duck', start: [3, 3],
+      steps: [['R',2],['D',2],['R',3],['U',1],['R',1],['D',3],['L',1],['D',1],['L',4],['U',1],['L',1],['U',2],['L',2],['U',1],['R',2],['U',1]]
+    },
+    {
+      num: 4, id: 'key', start: [1, 4],
+      steps: [['R',3],['D',1],['R',6],['D',3],['L',1],['U',2],['L',1],['D',2],['L',1],['U',2],['L',3],['D',1],['L',3],['U',3]]
+    },
+    {
+      num: 5, id: 'mushroom', start: [4, 2],
+      steps: [['R',4],['D',1],['R',1],['D',1],['R',1],['D',2],['L',3],['D',4],['L',2],['U',4],['L',3],['U',2],['R',1],['U',1],['R',1],['U',1]]
+    },
+    {
+      num: 6, id: 'rabbit', start: [4, 1],
+      steps: [['R',1],['D',3],['R',1],['D',2],['R',2],['D',1],['R',1],['D',2],['L',1],['D',1],['L',5],['U',1],['R',1],['U',2],['L',1],['U',2],['R',1],['U',4]]
+    },
+    {
+      num: 7, id: 'camel', start: [1, 3],
+      steps: [['R',2],['D',3],['R',1],['U',2],['R',2],['D',1],['R',1],['U',1],['R',2],['D',2],['R',1],['D',2],['L',1],['D',2],['L',1],['U',3],['L',3],['D',3],['L',1],['U',3],['L',2],['U',3],['L',1],['U',1]]
+    },
+    {
+      num: 8, id: 'kangaroo', start: [3, 2],
+      steps: [['R',1],['D',2],['R',1],['D',2],['R',2],['D',2],['R',3],['D',1],['L',4],['D',1],['L',3],['U',1],['R',1],['U',2],['L',1],['U',1],['R',1],['U',1],['L',2],['U',1],['R',1],['U',2]]
+    },
+    {
+      num: 9, id: 'turtle', start: [4, 3],
+      steps: [['R',4],['D',1],['R',1],['D',2],['R',1],['D',1],['L',1],['D',2],['L',2],['U',1],['L',2],['D',1],['L',2],['U',2],['L',2],['U',2],['R',2],['U',1],['R',1],['U',1]]
+    },
+    {
+      num: 10, id: 'train', start: [2, 3],
+      steps: [['R',2],['D',2],['R',2],['U',2],['R',4],['D',5],['L',1],['D',1],['L',2],['U',1],['L',2],['D',1],['L',2],['U',1],['L',2],['U',3],['R',1],['U',2]]
+    }
+  ];
+
+  // РІВЕНЬ 2: 10 диктантів З ДІАГОНАЛЯМИ (постійні унікальні номери 11–20)
+  const LEVEL2_DICTATIONS = [
+    {
+      num: 11, id: 'crown', start: [2, 3],
+      steps: [['DR',2],['UR',2],['DR',2],['UR',2],['D',4],['DL',1],['L',6],['UL',1],['U',4]]
+    },
+    {
+      num: 12, id: 'sailboat', start: [6, 1],
+      steps: [['DR',5],['L',5],['D',1],['R',5],['DL',2],['L',6],['UL',2],['R',4],['U',1],['L',3],['UR',4],['U',1]]
+    },
+    {
+      num: 13, id: 'fish', start: [2, 5],
+      steps: [['UR',3],['R',2],['DR',2],['UR',2],['D',6],['UL',2],['DL',2],['L',2],['UL',3]]
+    },
+    {
+      num: 14, id: 'butterfly', start: [6, 3],
+      steps: [['UR',2],['R',2],['DR',1],['D',2],['DL',2],['DR',1],['D',1],['DL',1],['L',1],['UL',2],['DL',2],['L',1],['UL',1],['U',1],['UR',1],['UL',2],['U',2],['UR',1],['R',2],['DR',2]]
+    },
+    {
+      num: 15, id: 'house', start: [6, 1],
+      steps: [['DR',4],['L',1],['D',4],['L',6],['U',4],['L',1],['UR',4]]
+    },
+    {
+      num: 16, id: 'fox', start: [3, 2],
+      steps: [['DR',1],['R',1],['UR',1],['D',3],['R',3],['UR',1],['R',1],['D',2],['DL',2],['D',2],['L',1],['U',2],['L',3],['D',2],['L',1],['U',3],['UL',2],['UR',1],['U',2]]
+    },
+    {
+      num: 17, id: 'tulip', start: [4, 2],
+      steps: [['DR',1],['UR',1],['DR',1],['UR',1],['D',3],['DL',1],['L',1],['D',4],['L',1],['U',1],['UL',2],['DR',1],['R',1],['U',2],['UL',1],['U',3]]
+    },
+    {
+      num: 18, id: 'owl', start: [4, 2],
+      steps: [['DR',1],['R',2],['UR',1],['D',2],['DR',1],['D',3],['DL',1],['L',4],['UL',1],['U',3],['UR',1],['U',2]]
+    },
+    {
+      num: 19, id: 'whale', start: [2, 4],
+      steps: [['UR',2],['R',3],['DR',2],['D',2],['UR',2],['D',4],['UL',1],['DL',1],['L',6],['UL',1],['U',3]]
+    },
+    {
+      num: 20, id: 'hedgehog', start: [1, 7],
+      steps: [['UR',3],['R',1],['UR',1],['DR',1],['UR',1],['DR',1],['UR',1],['D',3],['DR',1],['DL',1],['L',1],['D',1],['L',1],['U',1],['L',3],['D',1],['L',1],['U',1],['L',2],['UL',1]]
+    }
+  ];
+
+  /* =========================================================
+     4. СТАН ГРИ ТА ГЕОМЕТРІЯ СІТКИ
+  ========================================================= */
+  let currentLevel = 1;
+  let currentIndex = 0;
+  let currentDictation = null;
+  let targetVertices = [];
+  let targetEdgeSet = new Set();
+  let gridCols = 12;
+  let gridRows = 11;
+
+  let userPath = [];
+  let isDragging = false;
+  let hoverNode = null;
+  let hintNode = null;
+  let hintUntil = 0;
+
+  let isCompleted = false;
+  let previewMode = false;
+  let revealProgress = 0;
+  let completedTime = 0;
+  let particles = [];
+
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  let cellSize = 48;
+  let offsetX = 0;
+  let offsetY = 0;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function edgeKey(x1, y1, x2, y2) {
+    if (x1 < x2 || (x1 === x2 && y1 < y2)) {
+      return `${x1},${y1}-${x2},${y2}`;
+    }
+    return `${x2},${y2}-${x1},${y1}`;
+  }
+
+  function buildTargetData(dict) {
+    const verts = [];
+    const edges = new Set();
+    let cx = dict.start[0];
+    let cy = dict.start[1];
+    verts.push({ x: cx, y: cy });
+
+    let maxX = cx, maxY = cy;
+
+    for (const [dir, count] of dict.steps) {
+      const d = DIRS[dir];
+      for (let i = 0; i < count; i++) {
+        const nx = cx + d.dx;
+        const ny = cy + d.dy;
+        edges.add(edgeKey(cx, cy, nx, ny));
+        cx = nx;
+        cy = ny;
+        verts.push({ x: cx, y: cy });
+        if (cx > maxX) maxX = cx;
+        if (cy > maxY) maxY = cy;
+      }
+    }
+    gridCols = Math.max(12, maxX + 2);
+    gridRows = Math.max(11, maxY + 2);
+    return { verts, edges };
+  }
+
+  function loadDictation(level, index) {
+    currentLevel = level;
+    const list = level === 1 ? LEVEL1_DICTATIONS : LEVEL2_DICTATIONS;
+    currentIndex = (index + list.length) % list.length;
+    currentDictation = list[currentIndex];
+
+    const data = buildTargetData(currentDictation);
+    targetVertices = data.verts;
+    targetEdgeSet = data.edges;
+
+    userPath = [{ x: currentDictation.start[0], y: currentDictation.start[1] }];
+    isCompleted = previewMode;
+    revealProgress = previewMode ? 1 : 0;
+    completedTime = performance.now();
+    hintNode = null;
+    hintUntil = 0;
+    particles = [];
+
+    const numLabel = `№ ${currentDictation.num}`;
+    document.getElementById('dictationBadge').textContent = numLabel;
+    document.getElementById('modalNumberBadge').textContent = numLabel;
+
+    updateToolbarUI();
+    buildDictationModal();
+    resizeGameCanvas();
+  }
+
+  function updateToolbarUI() {
+    document.getElementById('btnLvl1').classList.toggle('active-lvl', currentLevel === 1);
+    document.getElementById('btnLvl2').classList.toggle('active-lvl', currentLevel === 2);
+    document.getElementById('btnPreview').classList.toggle('active-preview', previewMode);
+  }
+
+  function resizeGameCanvas() {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) return;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const padX = 28;
+    const padY = 28;
+    const availW = rect.width - padX * 2;
+    const availH = rect.height - padY * 2;
+
+    cellSize = Math.floor(Math.min(availW / gridCols, availH / gridRows));
+    cellSize = Math.max(24, cellSize);
+
+    const totalW = cellSize * gridCols;
+    const totalH = cellSize * gridRows;
+    offsetX = Math.floor((rect.width - totalW) / 2);
+    offsetY = Math.floor((rect.height - totalH) / 2);
+  }
+
+  function gridToPx(gx, gy) {
+    return {
+      x: offsetX + gx * cellSize,
+      y: offsetY + gy * cellSize
+    };
+  }
+
+  function pxToGrid(px, py) {
+    const gx = Math.round((px - offsetX) / cellSize);
+    const gy = Math.round((py - offsetY) / cellSize);
+    return {
+      x: Math.max(0, Math.min(gridCols, gx)),
+      y: Math.max(0, Math.min(gridRows, gy))
+    };
+  }
+
+  /* =========================================================
+     5. ЛОГІКА МАЛЮВАННЯ ТА ПЕРЕВІРКИ КОНТУРУ
+  ========================================================= */
+  function isAllowedMove(x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    if (dx === 0 && dy === 0) return false;
+    if (currentLevel === 1) {
+      return dx === 0 || dy === 0;
+    } else {
+      return dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy);
+    }
+  }
+
+  function addSegmentTo(nx, ny) {
+    if (isCompleted) return false;
+    const last = userPath[userPath.length - 1];
+    if (!isAllowedMove(last.x, last.y, nx, ny)) return false;
+
+    const dx = nx - last.x;
+    const dy = ny - last.y;
+    const steps = Math.max(Math.abs(dx), Math.abs(dy));
+    const sx = Math.sign(dx);
+    const sy = Math.sign(dy);
+
+    let cx = last.x;
+    let cy = last.y;
+    for (let i = 0; i < steps; i++) {
+      cx += sx;
+      cy += sy;
+      userPath.push({ x: cx, y: cy });
+    }
+
+    playPencilSound(steps);
+    checkCompletion();
+    return true;
+  }
+
+  function undoStep() {
+    if (isCompleted) return;
+    if (userPath.length > 1) {
+      userPath.pop();
+      playSoftClick(360);
+    }
+  }
+
+  function clearBoard() {
+    previewMode = false;
+    userPath = [{ x: currentDictation.start[0], y: currentDictation.start[1] }];
+    isCompleted = false;
+    revealProgress = 0;
+    particles = [];
+    updateToolbarUI();
+    playSoftClick(280);
+  }
+
+  function checkCompletion() {
+    const userEdges = new Set();
+    for (let i = 0; i < userPath.length - 1; i++) {
+      const a = userPath[i];
+      const b = userPath[i + 1];
+      userEdges.add(edgeKey(a.x, a.y, b.x, b.y));
+    }
+    if (userEdges.size !== targetEdgeSet.size) return;
+    for (const e of targetEdgeSet) {
+      if (!userEdges.has(e)) return;
+    }
+    isCompleted = true;
+    completedTime = performance.now();
+    revealProgress = 0;
+    playCelebrationMelody(currentIndex + (currentLevel - 1) * 2);
+    spawnCelebrationParticles();
+  }
+
+  function showHint() {
+    if (isCompleted) return;
+    playSoftClick(680);
+    const userEdges = new Set();
+    for (let i = 0; i < userPath.length - 1; i++) {
+      userEdges.add(edgeKey(userPath[i].x, userPath[i].y, userPath[i + 1].x, userPath[i + 1].y));
+    }
+    const last = userPath[userPath.length - 1];
+    for (let i = 0; i < targetVertices.length - 1; i++) {
+      const a = targetVertices[i];
+      const b = targetVertices[i + 1];
+      const k = edgeKey(a.x, a.y, b.x, b.y);
+      if (!userEdges.has(k)) {
+        if (a.x === last.x && a.y === last.y) {
+          hintNode = { x: b.x, y: b.y };
+          hintUntil = performance.now() + 1600;
+          return;
+        }
+        if (b.x === last.x && b.y === last.y) {
+          hintNode = { x: a.x, y: a.y };
+          hintUntil = performance.now() + 1600;
+          return;
+        }
+      }
+    }
+    for (let i = 0; i < targetVertices.length - 1; i++) {
+      const a = targetVertices[i];
+      const b = targetVertices[i + 1];
+      if (!userEdges.has(edgeKey(a.x, a.y, b.x, b.y))) {
+        hintNode = { x: b.x, y: b.y };
+        hintUntil = performance.now() + 1600;
+        return;
+      }
+    }
+  }
+
+  /* =========================================================
+     6. ПОВНОЕКРАННИЙ ДИКТАНТ (МОДАЛЬНЕ ВІКНО)
+  ========================================================= */
+  function createArrowSVG(dirKey) {
+    const d = DIRS[dirKey];
+    return `
+      <svg class="step-arrow" viewBox="0 0 64 64" fill="none">
+        <g transform="rotate(${d.angle} 32 32)">
+          <path d="M10 32h38" stroke="${d.color}" stroke-width="9" stroke-linecap="round"/>
+          <path d="M35 16l16 16-16 16" stroke="${d.color}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+      </svg>
+    `;
+  }
+
+  function buildDictationModal() {
+    const grid = document.getElementById('stepsGrid');
+    grid.innerHTML = '';
+    currentDictation.steps.forEach(([dir, count], idx) => {
+      const card = document.createElement('div');
+      card.className = 'step-card';
+      card.innerHTML = `
+        <span class="step-order">${idx + 1}</span>
+        <span class="step-num">${count}</span>
+        ${createArrowSVG(dir)}
+        <div class="check-badge">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 13l4 4L19 7"/>
+          </svg>
+        </div>
+      `;
+      card.addEventListener('click', () => {
+        card.classList.toggle('checked');
+        playSoftClick(card.classList.contains('checked') ? 620 : 420);
+      });
+      grid.appendChild(card);
+    });
+  }
+
+  const modal = document.getElementById('dictationModal');
+  const btnInfo = document.getElementById('btnInfo');
+  btnInfo.addEventListener('click', () => {
+    btnInfo.classList.remove('pulse-attention');
+    modal.classList.add('open');
+    playSoftClick(580);
+  });
+  document.getElementById('closeModalBtn').addEventListener('click', () => {
+    modal.classList.remove('open');
+    playSoftClick(420);
+  });
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) {
+      modal.classList.remove('open');
+      playSoftClick(420);
+    }
+  });
+
+  /* =========================================================
+     7. КЕРУВАННЯ МИШЕЮ, ТАЧЕМ ТА КЛАВІАТУРОЮ
+  ========================================================= */
+  function getCanvasPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    return { x: clientX - rect.left, y: clientY - rect.top };
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (isCompleted) return;
+    initAudio();
+    canvas.setPointerCapture(e.pointerId);
+    isDragging = true;
+    const pos = getCanvasPos(e);
+    const node = pxToGrid(pos.x, pos.y);
+    hoverNode = node;
+    addSegmentTo(node.x, node.y);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (isCompleted) return;
+    const pos = getCanvasPos(e);
+    const node = pxToGrid(pos.x, pos.y);
+    hoverNode = node;
+    if (isDragging) {
+      const last = userPath[userPath.length - 1];
+      if (node.x !== last.x || node.y !== last.y) {
+        addSegmentTo(node.x, node.y);
+      }
+    }
+  });
+
+  canvas.addEventListener('pointerup', () => { isDragging = false; });
+  canvas.addEventListener('pointercancel', () => { isDragging = false; });
+  canvas.addEventListener('pointerleave', () => { hoverNode = null; });
+
+  window.addEventListener('keydown', (e) => {
+    if (modal.classList.contains('open')) {
+      if (e.key === 'Escape') modal.classList.remove('open');
+      return;
+    }
+    if (e.key === 'Backspace' || (e.ctrlKey && e.key.toLowerCase() === 'z')) {
+      e.preventDefault();
+      undoStep();
+      return;
+    }
+    if (isCompleted) return;
+    const last = userPath[userPath.length - 1];
+    const map = {
+      ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+      q: [-1, -1], e: [1, -1], z: [-1, 1], c: [1, 1]
+    };
+    const move = map[e.key] || map[e.key.toLowerCase()];
+    if (move) {
+      e.preventDefault();
+      const nx = Math.max(0, Math.min(gridCols, last.x + move[0]));
+      const ny = Math.max(0, Math.min(gridRows, last.y + move[1]));
+      addSegmentTo(nx, ny);
+    }
+  });
+
+  // Кнопки панелі
+  document.getElementById('btnLvl1').addEventListener('click', () => {
+    playSoftClick(540);
+    loadDictation(1, 0);
+  });
+  document.getElementById('btnLvl2').addEventListener('click', () => {
+    playSoftClick(600);
+    loadDictation(2, 0);
+  });
+  document.getElementById('btnNext').addEventListener('click', () => {
+    playSoftClick(660);
+    loadDictation(currentLevel, currentIndex + 1);
+  });
+  document.getElementById('btnPreview').addEventListener('click', () => {
+    previewMode = !previewMode;
+    if (previewMode) {
+      isCompleted = true;
+      completedTime = performance.now();
+      revealProgress = 0;
+      playSoftClick(640);
+    } else {
+      isCompleted = false;
+      revealProgress = 0;
+      particles = [];
+      playSoftClick(420);
+    }
+    updateToolbarUI();
+  });
+  document.getElementById('btnHint').addEventListener('click', showHint);
+  document.getElementById('btnUndo').addEventListener('click', undoStep);
+  document.getElementById('btnClear').addEventListener('click', clearBoard);
+  document.getElementById('btnSound').addEventListener('click', () => {
+    soundEnabled = !soundEnabled;
+    document.getElementById('iconSoundOn').style.display = soundEnabled ? '' : 'none';
+    document.getElementById('iconSoundOff').style.display = soundEnabled ? 'none' : '';
+    document.getElementById('btnSound').classList.toggle('muted', !soundEnabled);
+    if (soundEnabled) playSoftClick(580);
+  });
+  document.getElementById('btnLang').addEventListener('click', () => {
+    lang = lang === 'uk' ? 'ru' : 'uk';
+    applyLanguage();
+    playSoftClick(520);
+  });
+
+  /* =========================================================
+     8. СВЯТКОВІ ЧАСТИНКИ
+  ========================================================= */
+  function spawnCelebrationParticles() {
+    particles = [];
+    const rect = canvas.getBoundingClientRect();
+    const cx = rect.width / 2;
+    const cy = rect.height / 2;
+    const colors = ['#ff6b6b', '#ffd93d', '#6bcb77', '#4d96ff', '#ff8fb1', '#a66cff'];
+    for (let i = 0; i < 48; i++) {
+      const angle = (Math.PI * 2 * i) / 48 + Math.random() * 0.2;
+      const speed = 2.2 + Math.random() * 4.5;
+      particles.push({
+        x: cx + (Math.random() - 0.5) * 80,
+        y: cy + (Math.random() - 0.5) * 80,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 1.5,
+        size: 6 + Math.random() * 9,
+        color: colors[i % colors.length],
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 0.14,
+        life: 1,
+        type: i % 3
+      });
+    }
+  }
+
+  function updateAndDrawParticles() {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.05;
+      p.vx *= 0.985;
+      p.rot += p.vrot;
+      p.life -= 0.008;
+      if (p.life <= 0) {
+        particles.splice(i, 1);
+        continue;
+      }
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      if (p.type === 0) {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size, p.size * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === 1) {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        for (let s = 0; s < 5; s++) {
+          const a = (s * Math.PI * 2) / 5 - Math.PI / 2;
+          const r = p.size;
+          ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+          const a2 = a + Math.PI / 5;
+          ctx.lineTo(Math.cos(a2) * r * 0.45, Math.sin(a2) * r * 0.45);
+        }
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size * 0.7, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  /* =========================================================
+     9. ХУДОЖНЄ РОЗФАРБУВАННЯ ТА ЖИВА АНІМАЦІЯ ДЛЯ ВСІХ 20 ФІГУР
+  ========================================================= */
+  function traceContourPath(c) {
+    c.beginPath();
+    targetVertices.forEach((v, idx) => {
+      const p = gridToPx(v.x, v.y);
+      if (idx === 0) c.moveTo(p.x, p.y);
+      else c.lineTo(p.x, p.y);
+    });
+    c.closePath();
+  }
+
+  function drawEye(c, gx, gy, r, blink) {
+    const p = gridToPx(gx, gy);
+    const rad = r * cellSize;
+    c.save();
+    if (blink) {
+      c.strokeStyle = '#2b2018';
+      c.lineWidth = Math.max(2, cellSize * 0.06);
+      c.lineCap = 'round';
+      c.beginPath();
+      c.arc(p.x, p.y, rad, 0.1 * Math.PI, 0.9 * Math.PI);
+      c.stroke();
+    } else {
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.arc(p.x, p.y, rad * 1.15, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#231914';
+      c.beginPath();
+      c.arc(p.x, p.y, rad * 0.72, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.arc(p.x - rad * 0.25, p.y - rad * 0.25, rad * 0.28, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+  }
+
+  function drawAnimatedIllustration(id, t, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const blink = (Math.sin(t * 0.0022) > 0.96);
+    const bob = Math.sin(t * 0.0035) * cellSize * 0.12;
+    const p = (gx, gy) => gridToPx(gx, gy);
+
+    if (id === 'sailboat' || id === 'duck' || id === 'whale' || id === 'fish') {
+      const center = p(6, 5);
+      ctx.translate(center.x, center.y + bob);
+      ctx.rotate(Math.sin(t * 0.0025) * 0.03);
+      ctx.translate(-center.x, -center.y);
+    } else if (id === 'butterfly' || id === 'tulip' || id === 'crown') {
+      const center = p(6, 8);
+      ctx.translate(center.x, center.y);
+      ctx.rotate(Math.sin(t * 0.003) * 0.025);
+      ctx.translate(-center.x, -center.y);
+    }
+
+    const grad = (x1, y1, x2, y2, c1, c2) => {
+      const a = p(x1, y1), b = p(x2, y2);
+      const g = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+      g.addColorStop(0, c1);
+      g.addColorStop(1, c2);
+      return g;
+    };
+
+    switch (id) {
+      case 'cat': {
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(2, 2, 9, 9, '#f7b267', '#e07a35');
+        ctx.fill();
+        // Смужки на спинці
+        ctx.save();
+        traceContourPath(ctx);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(168, 72, 20, 0.35)';
+        [5.6, 6.7, 7.6].forEach(gx => {
+          const st = p(gx, 5);
+          ctx.beginPath();
+          ctx.roundRect(st.x, st.y, cellSize * 0.45, cellSize * 1.15, cellSize * 0.2);
+          ctx.fill();
+        });
+        // Світлий животик і грудка
+        const ch = p(3.8, 6.0);
+        ctx.fillStyle = '#fff3dc';
+        ctx.beginPath();
+        ctx.ellipse(ch.x, ch.y, cellSize * 0.65, cellSize * 0.9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        // Рожеві серединки вушок
+        ctx.fillStyle = '#f598a8';
+        [[2.5, 2.55], [4.5, 2.55]].forEach(([gx, gy]) => {
+          const er = p(gx, gy);
+          ctx.beginPath();
+          ctx.arc(er.x, er.y, cellSize * 0.22, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        // Очки та носик
+        drawEye(ctx, 2.85, 3.85, 0.21, blink);
+        drawEye(ctx, 4.15, 3.85, 0.21, blink);
+        const ns = p(3.5, 4.35);
+        ctx.fillStyle = '#e86f88';
+        ctx.beginPath();
+        ctx.arc(ns.x, ns.y, cellSize * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+        // Вуса
+        ctx.strokeStyle = '#5c381c';
+        ctx.lineWidth = Math.max(1.5, cellSize * 0.05);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(ns.x - cellSize * 0.35, ns.y);
+        ctx.lineTo(ns.x - cellSize * 1.1, ns.y - cellSize * 0.12);
+        ctx.moveTo(ns.x - cellSize * 0.35, ns.y + cellSize * 0.15);
+        ctx.lineTo(ns.x - cellSize * 1.05, ns.y + cellSize * 0.25);
+        ctx.moveTo(ns.x + cellSize * 0.35, ns.y);
+        ctx.lineTo(ns.x + cellSize * 1.1, ns.y - cellSize * 0.12);
+        ctx.moveTo(ns.x + cellSize * 0.35, ns.y + cellSize * 0.15);
+        ctx.lineTo(ns.x + cellSize * 1.05, ns.y + cellSize * 0.25);
+        ctx.stroke();
+        // Легкий рух кінчика хвостика
+        const tailTip = p(8.5, 3.1);
+        ctx.save();
+        ctx.translate(tailTip.x, tailTip.y);
+        ctx.rotate(Math.sin(t * 0.008) * 0.22);
+        ctx.fillStyle = '#fff3dc';
+        ctx.beginPath();
+        ctx.arc(0, -cellSize * 0.15, cellSize * 0.32, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        break;
+      }
+      case 'elephant': {
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(1, 3, 10, 9, '#9fb8cc', '#6d8aa3');
+        ctx.fill();
+        ctx.fillStyle = '#84a2ba';
+        const ear = p(4.9, 5.4);
+        ctx.beginPath();
+        ctx.ellipse(ear.x, ear.y, cellSize * 1.15, cellSize * 1.45, -0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#e6b8c4';
+        ctx.beginPath();
+        ctx.ellipse(ear.x + cellSize * 0.1, ear.y + cellSize * 0.1, cellSize * 0.65, cellSize * 0.9, -0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff9eb';
+        const tusk = p(2.2, 5.7);
+        ctx.beginPath();
+        ctx.moveTo(tusk.x, tusk.y);
+        ctx.quadraticCurveTo(tusk.x - cellSize * 0.6, tusk.y + cellSize * 0.4, tusk.x - cellSize * 0.9, tusk.y - cellSize * 0.1);
+        ctx.lineTo(tusk.x, tusk.y + cellSize * 0.35);
+        ctx.fill();
+        drawEye(ctx, 3.1, 4.9, 0.2, blink);
+        break;
+      }
+      case 'duck': {
+        ctx.strokeStyle = 'rgba(65, 165, 225, 0.55)';
+        ctx.lineWidth = Math.max(3, cellSize * 0.1);
+        ctx.lineCap = 'round';
+        const w1 = p(2.5, 8.3);
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          ctx.arc(w1.x + i * cellSize * 1.1, w1.y, cellSize * 0.55, 0.15 * Math.PI, 0.85 * Math.PI);
+        }
+        ctx.stroke();
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(2, 3, 9, 8, '#ffe066', '#f2b124');
+        ctx.fill();
+        ctx.fillStyle = '#f06a24';
+        const bk = p(1, 4);
+        ctx.fillRect(bk.x, bk.y, cellSize * 2, cellSize);
+        ctx.fillStyle = '#e69b18';
+        const wg = p(6.3, 6.4);
+        ctx.beginPath();
+        ctx.ellipse(wg.x, wg.y, cellSize * 1.3, cellSize * 0.75, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+        drawEye(ctx, 3.8, 3.8, 0.22, blink);
+        break;
+      }
+      case 'key': {
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(1, 4, 10, 8, '#ffe270', '#d4941e');
+        ctx.fill();
+        ctx.fillStyle = '#f5e8cc';
+        const hole = p(2.4, 5.5);
+        ctx.beginPath();
+        ctx.arc(hole.x, hole.y, cellSize * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#b57810';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+        ctx.lineWidth = cellSize * 0.14;
+        ctx.lineCap = 'round';
+        const s1 = p(4.5, 5.3), s2 = p(9.5, 5.3);
+        ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
+        break;
+      }
+      case 'mushroom': {
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(4, 2, 7, 10, '#f7ebd2', '#dfd0b0');
+        ctx.fill();
+        ctx.save();
+        traceContourPath(ctx);
+        ctx.clip();
+        const cap = p(2, 2);
+        ctx.fillStyle = grad(2, 2, 10, 6, '#e84c3d', '#b8291e');
+        ctx.fillRect(cap.x, cap.y, cellSize * 8, cellSize * 4);
+        ctx.fillStyle = '#fff9eb';
+        [[4.5, 3.6, 0.42], [6.8, 3.2, 0.5], [8.3, 4.7, 0.36], [3.6, 5.0, 0.34], [6.0, 4.9, 0.44]].forEach(([gx, gy, r]) => {
+          const sp = p(gx, gy);
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, r * cellSize, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+        break;
+      }
+      case 'rabbit': {
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(3, 1, 9, 10, '#e8e4dc', '#bfb8ac');
+        ctx.fill();
+        ctx.fillStyle = '#f2a2b3';
+        const ear = p(4.25, 1.5);
+        ctx.fillRect(ear.x, ear.y, cellSize * 0.5, cellSize * 2.5);
+        ctx.fillStyle = '#fffdf7';
+        const tl = p(8.7, 8.0);
+        ctx.beginPath();
+        ctx.arc(tl.x, tl.y, cellSize * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#e8768c';
+        const ns = p(3.15, 6.0);
+        ctx.beginPath();
+        ctx.arc(ns.x, ns.y, cellSize * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        drawEye(ctx, 4.2, 5.6, 0.22, blink);
+        break;
+      }
+      case 'camel': {
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(1, 3, 10, 10, '#e8b968', '#ba7e32');
+        ctx.fill();
+        ctx.fillStyle = '#d64933';
+        const sd = p(5.6, 4.7);
+        ctx.fillRect(sd.x, sd.y, cellSize * 1.8, cellSize * 1.2);
+        ctx.fillStyle = '#f7d154';
+        ctx.fillRect(sd.x, sd.y + cellSize * 0.45, cellSize * 1.8, cellSize * 0.28);
+        drawEye(ctx, 2.0, 3.6, 0.18, blink);
+        break;
+      }
+      case 'kangaroo': {
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(2, 2, 10, 10, '#d9934c', '#a65d24');
+        ctx.fill();
+        ctx.fillStyle = '#f2cfa0';
+        const bl = p(4.7, 7.6);
+        ctx.beginPath();
+        ctx.ellipse(bl.x, bl.y, cellSize * 0.75, cellSize * 1.05, 0, 0, Math.PI * 2);
+        ctx.fill();
+        drawEye(ctx, 3.3, 4.4, 0.19, blink);
+        break;
+      }
+      case 'turtle': {
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(1, 3, 10, 9, '#76b852', '#4a8532');
+        ctx.fill();
+        ctx.save();
+        traceContourPath(ctx);
+        ctx.clip();
+        const sh = p(3, 3);
+        ctx.fillStyle = grad(3, 3, 9, 7, '#a86b32', '#6e4019');
+        ctx.fillRect(sh.x, sh.y, cellSize * 6.2, cellSize * 4.2);
+        ctx.strokeStyle = '#d9a45b';
+        ctx.lineWidth = Math.max(2, cellSize * 0.08);
+        [[4.8, 4.8], [6.4, 4.8], [8.0, 4.8], [5.6, 6.2], [7.2, 6.2]].forEach(([gx, gy]) => {
+          const h = p(gx, gy);
+          ctx.beginPath();
+          ctx.arc(h.x, h.y, cellSize * 0.52, 0, Math.PI * 2);
+          ctx.stroke();
+        });
+        ctx.restore();
+        drawEye(ctx, 2.0, 5.7, 0.2, blink);
+        break;
+      }
+      case 'train': {
+        // Анімовані хмарки пари з труби
+        for (let i = 0; i < 3; i++) {
+          const phase = ((t * 0.0008 + i * 0.33) % 1);
+          const sm = p(3.0 + phase * 1.4, 2.6 - phase * 1.8);
+          ctx.fillStyle = `rgba(255, 255, 255, ${0.75 * (1 - phase)})`;
+          ctx.beginPath();
+          ctx.arc(sm.x, sm.y, cellSize * (0.28 + phase * 0.45), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(1, 3, 10, 9, '#e63946', '#a81c28');
+        ctx.fill();
+        ctx.save();
+        traceContourPath(ctx);
+        ctx.clip();
+        const cab = p(6, 3);
+        ctx.fillStyle = grad(6, 3, 10, 8, '#3b82f6', '#1d4ed8');
+        ctx.fillRect(cab.x, cab.y, cellSize * 4.2, cellSize * 5.2);
+        const chim = p(2, 3);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(chim.x, chim.y, cellSize * 2, cellSize * 2.1);
+        ctx.restore();
+        // Віконце машиніста
+        const win = p(7.0, 4.0);
+        ctx.fillStyle = '#bae6fd';
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = Math.max(2, cellSize * 0.08);
+        ctx.beginPath();
+        ctx.roundRect(win.x, win.y, cellSize * 1.9, cellSize * 1.7, cellSize * 0.2);
+        ctx.fill();
+        ctx.stroke();
+        // Колеса
+        [4.0, 8.0].forEach(wx => {
+          const w = p(wx, 8.1);
+          ctx.fillStyle = '#1e293b';
+          ctx.beginPath();
+          ctx.arc(w.x, w.y, cellSize * 0.72, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath();
+          ctx.arc(w.x, w.y, cellSize * 0.3, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        break;
+      }
+      case 'crown': {
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(2, 2, 10, 8, '#ffe66d', '#d99116');
+        ctx.fill();
+        // Оксамитова стрічка внизу корони
+        ctx.save();
+        traceContourPath(ctx);
+        ctx.clip();
+        const band = p(2, 6.5);
+        ctx.fillStyle = '#c92a42';
+        ctx.fillRect(band.x, band.y, cellSize * 8, cellSize * 1.5);
+        // М'який золотистий відблиск
+        const shineX = 2 + ((t * 0.003) % 10);
+        const sh = p(shineX, 2);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+        ctx.beginPath();
+        ctx.moveTo(sh.x, sh.y);
+        ctx.lineTo(sh.x + cellSize * 1.1, sh.y);
+        ctx.lineTo(sh.x - cellSize * 0.6, sh.y + cellSize * 6.5);
+        ctx.lineTo(sh.x - cellSize * 1.7, sh.y + cellSize * 6.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+        // Коштовні камінці з мерехтінням
+        const gems = [
+          [6.0, 5.4, 0.42, '#e63946'],
+          [3.6, 5.7, 0.30, '#2ec4b6'],
+          [8.4, 5.7, 0.30, '#2ec4b6'],
+          [6.0, 7.25, 0.24, '#ffffff'],
+          [4.2, 7.25, 0.20, '#ffd166'],
+          [7.8, 7.25, 0.20, '#ffd166']
+        ];
+        gems.forEach(([gx, gy, r, col], idx) => {
+          const g = p(gx, gy);
+          const pulse = 0.85 + 0.15 * Math.sin(t * 0.007 + idx * 1.1);
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(g.x, g.y, cellSize * r * pulse, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.75)';
+          ctx.beginPath();
+          ctx.arc(g.x - cellSize * r * 0.28, g.y - cellSize * r * 0.28, cellSize * r * 0.28, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        // Перлинки на верхівках
+        [[2.0, 2.95], [6.0, 2.95], [10.0, 2.95]].forEach(([gx, gy]) => {
+          const pr = p(gx, gy);
+          ctx.fillStyle = '#fff9e6';
+          ctx.beginPath();
+          ctx.arc(pr.x, pr.y, cellSize * 0.28, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#b87612';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        });
+        break;
+      }
+      case 'sailboat': {
+        ctx.strokeStyle = 'rgba(52, 152, 219, 0.55)';
+        ctx.lineWidth = Math.max(3, cellSize * 0.12);
+        ctx.lineCap = 'round';
+        const w = p(1.5, 9.3);
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          ctx.arc(w.x + i * cellSize * 1.15, w.y, cellSize * 0.55, 0.15 * Math.PI, 0.85 * Math.PI);
+        }
+        ctx.stroke();
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(6, 1, 11, 6, '#fffdf5', '#e8eef5');
+        ctx.fill();
+        ctx.save();
+        traceContourPath(ctx);
+        ctx.clip();
+        const hl = p(1, 7);
+        ctx.fillStyle = grad(1, 7, 11, 9, '#d9534f', '#9e2b27');
+        ctx.fillRect(hl.x, hl.y, cellSize * 10, cellSize * 2.2);
+        const st = p(6, 4.5);
+        ctx.fillStyle = '#3b82f6';
+        ctx.fillRect(st.x, st.y, cellSize * 5, cellSize * 0.7);
+        ctx.restore();
+        break;
+      }
+      case 'fish': {
+        for (let i = 0; i < 3; i++) {
+          const phase = ((t * 0.0009 + i * 0.33) % 1);
+          const bub = p(1.5 - Math.sin(phase * 5) * 0.2, 4.5 - phase * 2.8);
+          ctx.strokeStyle = `rgba(66, 178, 235, ${0.8 * (1 - phase)})`;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(bub.x, bub.y, cellSize * (0.18 + i * 0.06), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(2, 2, 11, 8, '#ff9f43', '#ee5253');
+        ctx.fill();
+        ctx.save();
+        traceContourPath(ctx);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(255, 235, 160, 0.55)';
+        for (let i = 0; i < 2; i++) {
+          const st = p(5.2 + i * 1.4, 2);
+          ctx.fillRect(st.x, st.y, cellSize * 0.65, cellSize * 6);
+        }
+        ctx.restore();
+        drawEye(ctx, 4.0, 4.4, 0.24, blink);
+        break;
+      }
+      case 'butterfly': {
+        const wingScale = 0.88 + 0.12 * Math.sin(t * 0.009);
+        const mid = p(6, 5);
+        ctx.save();
+        ctx.translate(mid.x, mid.y);
+        ctx.scale(wingScale, 1);
+        ctx.translate(-mid.x, -mid.y);
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(2, 1, 10, 9, '#ff7eb3', '#8e54e9');
+        ctx.fill();
+        ctx.fillStyle = '#ffe066';
+        [[3.8, 3.2, 0.65], [8.2, 3.2, 0.65], [4.4, 6.2, 0.42], [7.6, 6.2, 0.42]].forEach(([gx, gy, r]) => {
+          const sp = p(gx, gy);
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, r * cellSize, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+        const body = p(6, 5.2);
+        ctx.fillStyle = '#3b2547';
+        ctx.beginPath();
+        ctx.ellipse(body.x, body.y, cellSize * 0.32, cellSize * 1.9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#3b2547';
+        ctx.lineWidth = Math.max(2, cellSize * 0.08);
+        ctx.lineCap = 'round';
+        const head = p(6, 3.3);
+        ctx.beginPath();
+        ctx.moveTo(head.x, head.y);
+        ctx.quadraticCurveTo(head.x - cellSize * 0.5, head.y - cellSize * 1.1, head.x - cellSize * 0.9, head.y - cellSize * 0.9);
+        ctx.moveTo(head.x, head.y);
+        ctx.quadraticCurveTo(head.x + cellSize * 0.5, head.y - cellSize * 1.1, head.x + cellSize * 0.9, head.y - cellSize * 0.9);
+        ctx.stroke();
+        break;
+      }
+      case 'house': {
+        for (let i = 0; i < 3; i++) {
+          const phase = ((t * 0.0007 + i * 0.33) % 1);
+          const sm = p(8.2 + Math.sin(phase * 4) * 0.3, 2.3 - phase * 1.8);
+          ctx.fillStyle = `rgba(255, 255, 255, ${0.65 * (1 - phase)})`;
+          ctx.beginPath();
+          ctx.arc(sm.x, sm.y, cellSize * (0.28 + phase * 0.4), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(2, 5, 10, 9, '#f7d89c', '#e0a960');
+        ctx.fill();
+        ctx.save();
+        traceContourPath(ctx);
+        ctx.clip();
+        const rf = p(2, 1);
+        ctx.fillStyle = grad(2, 1, 10, 5, '#e05a47', '#b53828');
+        ctx.fillRect(rf.x, rf.y, cellSize * 8, cellSize * 4);
+        ctx.restore();
+        const win = p(4.1, 6.0);
+        ctx.fillStyle = '#87d6fa';
+        ctx.strokeStyle = '#7a4820';
+        ctx.lineWidth = Math.max(2, cellSize * 0.08);
+        ctx.beginPath();
+        ctx.roundRect(win.x, win.y, cellSize * 1.7, cellSize * 1.7, cellSize * 0.15);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(win.x + cellSize * 0.85, win.y);
+        ctx.lineTo(win.x + cellSize * 0.85, win.y + cellSize * 1.7);
+        ctx.moveTo(win.x, win.y + cellSize * 0.85);
+        ctx.lineTo(win.x + cellSize * 1.7, win.y + cellSize * 0.85);
+        ctx.stroke();
+        const dr = p(6.7, 6.4);
+        ctx.fillStyle = '#8c5025';
+        ctx.beginPath();
+        ctx.roundRect(dr.x, dr.y, cellSize * 1.5, cellSize * 2.6, [cellSize * 0.3, cellSize * 0.3, 0, 0]);
+        ctx.fill();
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.arc(dr.x + cellSize * 1.15, dr.y + cellSize * 1.4, cellSize * 0.14, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'fox': {
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(2, 2, 10, 9, '#ff8c38', '#d9541e');
+        ctx.fill();
+        ctx.save();
+        traceContourPath(ctx);
+        ctx.clip();
+        const tip = p(9.6, 5.2);
+        ctx.fillStyle = '#fff9f0';
+        ctx.beginPath();
+        ctx.arc(tip.x, tip.y, cellSize * 1.0, 0, Math.PI * 2);
+        ctx.fill();
+        const chest = p(4.0, 6.2);
+        ctx.beginPath();
+        ctx.ellipse(chest.x, chest.y, cellSize * 0.8, cellSize * 1.1, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        const ns = p(2.05, 5.0);
+        ctx.fillStyle = '#241914';
+        ctx.beginPath();
+        ctx.arc(ns.x, ns.y, cellSize * 0.24, 0, Math.PI * 2);
+        ctx.fill();
+        drawEye(ctx, 3.6, 3.8, 0.2, blink);
+        break;
+      }
+      case 'tulip': {
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(4, 5, 6, 10, '#59bd48', '#2f822b');
+        ctx.fill();
+        ctx.save();
+        traceContourPath(ctx);
+        ctx.clip();
+        const fl = p(4, 2);
+        ctx.fillStyle = grad(4, 2, 8, 6, '#ff5c8a', '#d6285c');
+        ctx.fillRect(fl.x, fl.y, cellSize * 4.5, cellSize * 4.1);
+        ctx.restore();
+        const gl = p(5.3, 4.0);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+        ctx.beginPath();
+        ctx.ellipse(gl.x, gl.y, cellSize * 0.35, cellSize * 0.9, -0.15, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'owl': {
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(3, 2, 9, 9, '#9e7048', '#6b4528');
+        ctx.fill();
+        const bl = p(6.0, 6.6);
+        ctx.fillStyle = '#e8cfa6';
+        ctx.beginPath();
+        ctx.ellipse(bl.x, bl.y, cellSize * 1.5, cellSize * 1.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#9e7048';
+        ctx.lineWidth = Math.max(2, cellSize * 0.06);
+        [[5.4, 6.2], [6.6, 6.2], [6.0, 7.1]].forEach(([gx, gy]) => {
+          const f = p(gx, gy);
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, cellSize * 0.32, 0.1 * Math.PI, 0.9 * Math.PI);
+          ctx.stroke();
+        });
+        drawEye(ctx, 5.1, 4.3, 0.38, blink);
+        drawEye(ctx, 6.9, 4.3, 0.38, blink);
+        const bk = p(6.0, 4.8);
+        ctx.fillStyle = '#f2a529';
+        ctx.beginPath();
+        ctx.moveTo(bk.x - cellSize * 0.3, bk.y);
+        ctx.lineTo(bk.x + cellSize * 0.3, bk.y);
+        ctx.lineTo(bk.x, bk.y + cellSize * 0.55);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      }
+      case 'whale': {
+        const sp = p(5.0, 2.0);
+        const sprayH = cellSize * (1.2 + 0.25 * Math.sin(t * 0.008));
+        ctx.strokeStyle = '#5ac8fa';
+        ctx.lineWidth = Math.max(3, cellSize * 0.12);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(sp.x, sp.y);
+        ctx.quadraticCurveTo(sp.x - cellSize * 0.1, sp.y - sprayH, sp.x - cellSize * 0.9, sp.y - sprayH * 0.75);
+        ctx.moveTo(sp.x, sp.y);
+        ctx.quadraticCurveTo(sp.x + cellSize * 0.1, sp.y - sprayH, sp.x + cellSize * 0.9, sp.y - sprayH * 0.75);
+        ctx.stroke();
+
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(2, 2, 11, 9, '#4895ef', '#255c99');
+        ctx.fill();
+        ctx.save();
+        traceContourPath(ctx);
+        ctx.clip();
+        const bl = p(2, 6.5);
+        ctx.fillStyle = '#cce6ff';
+        ctx.fillRect(bl.x, bl.y, cellSize * 6.5, cellSize * 2.5);
+        ctx.restore();
+        drawEye(ctx, 3.8, 5.5, 0.22, blink);
+        break;
+      }
+      case 'hedgehog': {
+        traceContourPath(ctx);
+        ctx.fillStyle = grad(1, 3, 10, 9, '#7a5a42', '#4d3626');
+        ctx.fill();
+        ctx.save();
+        traceContourPath(ctx);
+        ctx.clip();
+        const fc = p(1, 5);
+        ctx.fillStyle = '#e8c7a0';
+        ctx.fillRect(fc.x, fc.y, cellSize * 3.2, cellSize * 3.2);
+        ctx.restore();
+        const ap = p(6.8, 3.6);
+        ctx.fillStyle = '#e63946';
+        ctx.beginPath();
+        ctx.arc(ap.x, ap.y, cellSize * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#52b788';
+        ctx.beginPath();
+        ctx.ellipse(ap.x + cellSize * 0.25, ap.y - cellSize * 0.65, cellSize * 0.35, cellSize * 0.16, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+        const ns = p(1.15, 7.0);
+        ctx.fillStyle = '#241914';
+        ctx.beginPath();
+        ctx.arc(ns.x, ns.y, cellSize * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+        drawEye(ctx, 2.7, 6.2, 0.2, blink);
+        break;
+      }
+    }
+
+    traceContourPath(ctx);
+    ctx.strokeStyle = 'rgba(48, 32, 18, 0.85)';
+    ctx.lineWidth = Math.max(3, cellSize * 0.09);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  /* =========================================================
+     10. ОСНОВНИЙ РЕНДЕР ІГРОВОГО ПОЛЯ
+  ========================================================= */
+  function renderGame(t) {
+    if (!currentDictation) return;
+    const rect = canvas.getBoundingClientRect();
+    ctx.clearRect(0, 0, rect.width, rect.height);
+
+    if (isCompleted && revealProgress < 1) {
+      revealProgress = Math.min(1, (t - completedTime) / 900);
+    }
+
+    const gridAlpha = isCompleted ? Math.max(0, 1 - revealProgress * 1.25) : 1;
+
+    if (gridAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = gridAlpha;
+
+      ctx.strokeStyle = 'rgba(130, 102, 68, 0.38)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let x = 0; x <= gridCols; x++) {
+        const px = offsetX + x * cellSize;
+        ctx.moveTo(px, offsetY);
+        ctx.lineTo(px, offsetY + gridRows * cellSize);
+      }
+      for (let y = 0; y <= gridRows; y++) {
+        const py = offsetY + y * cellSize;
+        ctx.moveTo(offsetX, py);
+        ctx.lineTo(offsetX + gridCols * cellSize, py);
+      }
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(120, 88, 52, 0.42)';
+      const dotR = Math.max(2, cellSize * 0.055);
+      for (let x = 0; x <= gridCols; x++) {
+        for (let y = 0; y <= gridRows; y++) {
+          ctx.beginPath();
+          ctx.arc(offsetX + x * cellSize, offsetY + y * cellSize, dotR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      ctx.strokeStyle = 'rgba(122, 86, 46, 0.55)';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(offsetX, offsetY, gridCols * cellSize, gridRows * cellSize);
+
+      ctx.restore();
+    }
+
+    if (isCompleted) {
+      drawAnimatedIllustration(currentDictation.id, t, revealProgress);
+    }
+
+    if (!isCompleted && hoverNode && userPath.length > 0) {
+      const last = userPath[userPath.length - 1];
+      if (isAllowedMove(last.x, last.y, hoverNode.x, hoverNode.y)) {
+        const a = gridToPx(last.x, last.y);
+        const b = gridToPx(hoverNode.x, hoverNode.y);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(42, 92, 168, 0.35)';
+        ctx.lineWidth = Math.max(4, cellSize * 0.13);
+        ctx.lineCap = 'round';
+        ctx.setLineDash([8, 8]);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    const strokeAlpha = isCompleted ? Math.max(0, 1 - revealProgress) : 1;
+    if (userPath.length > 1 && strokeAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = strokeAlpha;
+      ctx.strokeStyle = '#1e3f7a';
+      ctx.lineWidth = Math.max(4.5, cellSize * 0.14);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      userPath.forEach((pt, idx) => {
+        const px = gridToPx(pt.x, pt.y);
+        if (idx === 0) ctx.moveTo(px.x, px.y);
+        else ctx.lineTo(px.x, px.y);
+      });
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (!isCompleted) {
+      const startPt = gridToPx(currentDictation.start[0], currentDictation.start[1]);
+      const pulse = 1 + 0.2 * Math.sin(t * 0.006);
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(235, 77, 75, 0.45)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(startPt.x, startPt.y, cellSize * 0.28 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#eb4d4b';
+      ctx.beginPath();
+      ctx.arc(startPt.x, startPt.y, Math.max(6, cellSize * 0.16), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(startPt.x, startPt.y, Math.max(2.5, cellSize * 0.06), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      if (userPath.length > 1) {
+        const cur = gridToPx(userPath[userPath.length - 1].x, userPath[userPath.length - 1].y);
+        ctx.save();
+        ctx.fillStyle = '#2563eb';
+        ctx.beginPath();
+        ctx.arc(cur.x, cur.y, Math.max(6, cellSize * 0.16), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    if (!isCompleted && hintNode && t < hintUntil) {
+      const hp = gridToPx(hintNode.x, hintNode.y);
+      const hpulse = 0.85 + 0.3 * Math.sin(t * 0.015);
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 204, 0, 0.38)';
+      ctx.beginPath();
+      ctx.arc(hp.x, hp.y, cellSize * 0.42 * hpulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(hp.x, hp.y, cellSize * 0.18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (particles.length > 0) {
+      updateAndDrawParticles();
+    }
+  }
+
+  /* =========================================================
+     11. ЖИВИЙ ФОН: СОНЯЧНА ЛІТНЯ ГАЛЯВИНА
+  ========================================================= */
+  const bgCanvas = document.getElementById('bgCanvas');
+  const bgCtx = bgCanvas.getContext('2d');
+  let bgW = window.innerWidth;
+  let bgH = window.innerHeight;
+
+  const clouds = Array.from({ length: 5 }, (_, i) => ({
+    x: (i * 0.24) * window.innerWidth,
+    y: 40 + (i % 3) * 48,
+    scale: 0.75 + (i % 3) * 0.25,
+    speed: 0.16 + (i % 4) * 0.06
+  }));
+
+  const grassBlades = Array.from({ length: 55 }, (_, i) => ({
+    xRatio: i / 54,
+    h: 36 + (i * 19) % 38,
+    phase: i * 0.55,
+    flower: i % 5 === 0 ? ['#ff7eb3', '#ffd166', '#ffffff', '#c77dff'][i % 4] : null
+  }));
+
+  const bgButterflies = [
+    { x: 0.12, y: 0.25, speed: 0.00018, phase: 0, color: '#ff9f43' },
+    { x: 0.78, y: 0.18, speed: 0.00014, phase: 2.4, color: '#ff6b9d' }
+  ];
+
+  function resizeBg() {
+    bgW = window.innerWidth;
+    bgH = window.innerHeight;
+    bgCanvas.width = bgW;
+    bgCanvas.height = bgH;
+  }
+
+  function renderBackground(t) {
+    const sky = bgCtx.createLinearGradient(0, 0, 0, bgH);
+    sky.addColorStop(0, '#62b8f5');
+    sky.addColorStop(0.55, '#aee2ff');
+    sky.addColorStop(1, '#e8f7c8');
+    bgCtx.fillStyle = sky;
+    bgCtx.fillRect(0, 0, bgW, bgH);
+
+    const sunX = bgW * 0.09;
+    const sunY = bgH * 0.13;
+    const sunGlow = bgCtx.createRadialGradient(sunX, sunY, 15, sunX, sunY, 130);
+    sunGlow.addColorStop(0, 'rgba(255, 245, 160, 0.95)');
+    sunGlow.addColorStop(0.45, 'rgba(255, 224, 102, 0.45)');
+    sunGlow.addColorStop(1, 'rgba(255, 224, 102, 0)');
+    bgCtx.fillStyle = sunGlow;
+    bgCtx.beginPath();
+    bgCtx.arc(sunX, sunY, 130, 0, Math.PI * 2);
+    bgCtx.fill();
+
+    clouds.forEach(c => {
+      c.x += c.speed;
+      if (c.x > bgW + 140) c.x = -140;
+      bgCtx.save();
+      bgCtx.translate(c.x, c.y);
+      bgCtx.scale(c.scale, c.scale);
+      bgCtx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+      bgCtx.beginPath();
+      bgCtx.arc(0, 0, 32, 0, Math.PI * 2);
+      bgCtx.arc(34, -10, 38, 0, Math.PI * 2);
+      bgCtx.arc(70, 0, 30, 0, Math.PI * 2);
+      bgCtx.fill();
+      bgCtx.restore();
+    });
+
+    bgCtx.fillStyle = '#89cc5c';
+    bgCtx.beginPath();
+    bgCtx.moveTo(0, bgH);
+    bgCtx.quadraticCurveTo(bgW * 0.28, bgH * 0.74, bgW * 0.58, bgH * 0.85);
+    bgCtx.quadraticCurveTo(bgW * 0.82, bgH * 0.93, bgW, bgH * 0.80);
+    bgCtx.lineTo(bgW, bgH);
+    bgCtx.closePath();
+    bgCtx.fill();
+
+    bgCtx.fillStyle = '#6db843';
+    bgCtx.beginPath();
+    bgCtx.moveTo(0, bgH);
+    bgCtx.quadraticCurveTo(bgW * 0.45, bgH * 0.84, bgW, bgH * 0.89);
+    bgCtx.lineTo(bgW, bgH);
+    bgCtx.closePath();
+    bgCtx.fill();
+
+    grassBlades.forEach(g => {
+      const gx = g.xRatio * bgW;
+      const sway = Math.sin(t * 0.002 + g.phase) * 9;
+      bgCtx.strokeStyle = '#4c942a';
+      bgCtx.lineWidth = 3;
+      bgCtx.lineCap = 'round';
+      bgCtx.beginPath();
+      bgCtx.moveTo(gx, bgH);
+      bgCtx.quadraticCurveTo(gx + sway * 0.5, bgH - g.h * 0.5, gx + sway, bgH - g.h);
+      bgCtx.stroke();
+
+      if (g.flower) {
+        bgCtx.fillStyle = g.flower;
+        bgCtx.beginPath();
+        bgCtx.arc(gx + sway, bgH - g.h, 5.5, 0, Math.PI * 2);
+        bgCtx.fill();
+        bgCtx.fillStyle = '#ffca3a';
+        bgCtx.beginPath();
+        bgCtx.arc(gx + sway, bgH - g.h, 2.2, 0, Math.PI * 2);
+        bgCtx.fill();
+      }
+    });
+
+    bgButterflies.forEach(b => {
+      const bx = ((b.x + t * b.speed) % 1.15 - 0.07) * bgW;
+      const by = (b.y + Math.sin(t * 0.002 + b.phase) * 0.05) * bgH;
+      const flap = Math.abs(Math.sin(t * 0.012 + b.phase));
+      bgCtx.save();
+      bgCtx.translate(bx, by);
+      bgCtx.fillStyle = b.color;
+      bgCtx.beginPath();
+      bgCtx.ellipse(-5, 0, 7 * flap + 2, 5, -0.3, 0, Math.PI * 2);
+      bgCtx.ellipse(5, 0, 7 * flap + 2, 5, 0.3, 0, Math.PI * 2);
+      bgCtx.fill();
+      bgCtx.restore();
+    });
+  }
+
+  /* =========================================================
+     12. НАДІЙНИЙ ЗАПУСК ТА АДАПТАЦІЯ ПІД ЕКРАН
+  ========================================================= */
+  let started = false;
+
+  function loop(t) {
+    renderBackground(t);
+    renderGame(t);
+    requestAnimationFrame(loop);
+  }
+
+  function startApp() {
+    if (started) return;
+    started = true;
+    applyLanguage();
+    resizeBg();
+    loadDictation(1, 0);
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener('resize', () => {
+    resizeBg();
+    resizeGameCanvas();
+  });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', startApp);
+  } else {
+    startApp();
+  }
+  window.addEventListener('load', () => {
+    resizeBg();
+    resizeGameCanvas();
+  });
+})();
+</script>
+</body>
+</html>
