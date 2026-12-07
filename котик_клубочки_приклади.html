@@ -1,0 +1,1550 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Кошеня-мандаринчик і клубочки</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #1a120b;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+  #gameCanvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: pointer;
+  }
+  .ui-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 16px 20px;
+  }
+  .top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .btn-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: auto;
+    flex-wrap: wrap;
+  }
+  .pill-btn {
+    border: none;
+    border-radius: 999px;
+    padding: 9px 16px;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    cursor: pointer;
+    transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.18s ease, color 0.18s ease;
+    box-shadow: 0 4px 0 rgba(40, 18, 4, 0.45), 0 8px 18px rgba(0, 0, 0, 0.25);
+  }
+  .pill-btn:hover {
+    transform: translateY(-2px);
+  }
+  .pill-btn:active {
+    transform: translateY(2px);
+    box-shadow: 0 2px 0 rgba(40, 18, 4, 0.45);
+  }
+  .grade-btn {
+    background: linear-gradient(180deg, #fff3d6 0%, #ffd28a 100%);
+    color: #4a2206;
+    border: 2px solid #d9822b;
+  }
+  .grade-btn.active {
+    background: linear-gradient(180deg, #ff7b1c 0%, #e04800 100%);
+    color: #fffaf0;
+    border-color: #fff2d6;
+    box-shadow: 0 4px 0 #7a2200, 0 0 16px rgba(255, 138, 36, 0.65);
+  }
+  .lang-btn {
+    background: linear-gradient(180deg, #e7f6ff 0%, #bae0ff 100%);
+    color: #0d3b66;
+    border: 2px solid #3b82c4;
+    text-transform: uppercase;
+  }
+  .next-btn {
+    background: linear-gradient(180deg, #a8f58c 0%, #4ec938 100%);
+    color: #103b08;
+    border: 2px solid #237a14;
+  }
+  .bottom-bar {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    pointer-events: none;
+    padding-bottom: 6px;
+  }
+  .choices-row {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    justify-content: center;
+    pointer-events: auto;
+  }
+  .yarn-choice-btn {
+    position: relative;
+    min-width: 112px;
+    height: 78px;
+    padding: 0 24px;
+    border-radius: 26px;
+    border: 3px solid #fff7e6;
+    cursor: pointer;
+    font-size: 28px;
+    font-weight: 800;
+    color: #ffffff;
+    text-shadow: 0 2px 4px rgba(35, 12, 0, 0.65);
+    box-shadow: 0 6px 0 rgba(36, 14, 2, 0.45), 0 12px 24px rgba(0, 0, 0, 0.3);
+    transition: transform 0.14s ease, filter 0.14s ease;
+    overflow: hidden;
+  }
+  .yarn-choice-btn::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      repeating-linear-gradient(28deg, rgba(255,255,255,0.18) 0px, rgba(255,255,255,0.18) 3px, transparent 3px, transparent 9px),
+      repeating-linear-gradient(-28deg, rgba(0,0,0,0.12) 0px, rgba(0,0,0,0.12) 3px, transparent 3px, transparent 9px);
+    pointer-events: none;
+  }
+  .yarn-choice-btn:hover {
+    transform: translateY(-4px) scale(1.04);
+    filter: brightness(1.07);
+  }
+  .yarn-choice-btn:active {
+    transform: translateY(3px) scale(0.98);
+  }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<div class="ui-layer">
+  <div class="top-bar">
+    <div class="btn-group" id="gradeGroup">
+      <button class="pill-btn grade-btn active" data-grade="1">1</button>
+      <button class="pill-btn grade-btn" data-grade="2">2</button>
+      <button class="pill-btn grade-btn" data-grade="3">3</button>
+      <button class="pill-btn grade-btn" data-grade="4">4</button>
+    </div>
+    <div class="btn-group">
+      <button class="pill-btn lang-btn" id="langBtn">УКР</button>
+      <button class="pill-btn next-btn" id="nextBtn" title="Next">➔</button>
+    </div>
+  </div>
+  <div class="bottom-bar">
+    <div class="choices-row" id="choicesRow"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const gradeBtns = Array.from(document.querySelectorAll('.grade-btn'));
+  const langBtn = document.getElementById('langBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const choicesRow = document.getElementById('choicesRow');
+
+  // --- Sound Engine (Web Audio API, zero external assets, zero words) ---
+  class SoundFX {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+    }
+    ensure() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    }
+    tone(freq, endFreq, dur, type = 'sine', vol = 0.16, delay = 0) {
+      this.ensure();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime + delay;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (endFreq !== null) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + dur);
+      }
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    }
+    playCorrect(stepIndex) {
+      const base = 440 + (stepIndex % 6) * 55;
+      this.tone(base, base * 1.25, 0.18, 'triangle', 0.18, 0);
+      this.tone(base * 1.5, base * 1.5, 0.22, 'sine', 0.14, 0.09);
+    }
+    playWrong() {
+      // Funny boing-wobble sound
+      this.tone(240, 145, 0.16, 'sawtooth', 0.11, 0);
+      this.tone(175, 290, 0.14, 'triangle', 0.13, 0.12);
+      this.tone(260, 130, 0.18, 'sine', 0.12, 0.24);
+    }
+    playVictory() {
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((n, idx) => {
+        this.tone(n, n * 1.03, 0.24, 'triangle', 0.16, idx * 0.11);
+      });
+    }
+    playPop() {
+      this.tone(360, 560, 0.08, 'sine', 0.1, 0);
+    }
+  }
+  const sfx = new SoundFX();
+
+  // --- Game State ---
+  let width = 1280;
+  let height = 720;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  let lang = 'uk'; // 'uk' | 'ru'
+  let grade = 1;   // 1 | 2 | 3 | 4
+  const TOTAL_STAGES = 6;
+  let stage = 0;   // 0..TOTAL_STAGES-1 (6 stages = full basket victory)
+  let victoryMode = false;
+  let victoryTimer = 0;
+
+  // Task data
+  let currentTask = null;
+  let lockedInput = false;
+  let stageAdvanceTimer = 0;
+
+  // Animated Cat & World State
+  const cat = {
+    x: 260,
+    y: 470,
+    targetX: 260,
+    targetY: 470,
+    vx: 0,
+    vy: 0,
+    hopPhase: 0,
+    happyTimer: 0,
+    dizzyTimer: 0,
+    earWiggle: 0,
+    tailPhase: 0,
+    facing: 1,
+    hasYarn: false,
+    yarnColor: '#ff6b1a'
+  };
+
+  const basket = {
+    x: 0,
+    y: 0,
+    wobble: 0,
+    collectedColors: []
+  };
+
+  let roamingYarns = [];
+  let particles = [];
+  let floatingBadges = [];
+  let dustMotes = [];
+
+  const YARN_PALETTE = [
+    '#ff6a1a',
+    '#ff3366',
+    '#22a6f2',
+    '#2ec46d',
+    '#9b5de5',
+    '#f59e0b'
+  ];
+
+  const CHOICE_COLORS = [
+    'linear-gradient(180deg, #ff8533 0%, #e04800 100%)',
+    'linear-gradient(180deg, #38bdf8 0%, #0284c7 100%)',
+    'linear-gradient(180deg, #4ade80 0%, #16a34a 100%)',
+    'linear-gradient(180deg, #c084fc 0%, #7e22ce 100%)'
+  ];
+
+  // --- Resize & Layout ---
+  function resize() {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(width * dpr);
+    canvas.height = Math.floor(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const floorY = height * 0.72;
+    basket.x = width * 0.78;
+    basket.y = floorY - 12;
+    if (!cat.initialized) {
+      cat.x = width * 0.24;
+      cat.y = floorY - 10;
+      cat.targetX = cat.x;
+      cat.targetY = cat.y;
+      cat.initialized = true;
+    } else {
+      cat.y = Math.min(cat.y, floorY - 10);
+      cat.targetY = Math.min(cat.targetY, floorY - 10);
+    }
+    initAmbientMotes();
+  }
+
+  function initAmbientMotes() {
+    dustMotes = [];
+    const count = Math.max(12, Math.floor(width / 95));
+    for (let i = 0; i < count; i++) {
+      dustMotes.push({
+        x: Math.random() * width,
+        y: height * 0.14 + Math.random() * height * 0.5,
+        r: 2 + Math.random() * 3.5,
+        speedX: (Math.random() - 0.5) * 14,
+        speedY: (Math.random() - 0.5) * 8,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+  }
+
+  function spawnRoamingYarns() {
+    roamingYarns = [];
+    const floorY = height * 0.72;
+    const count = 5 + grade;
+    for (let i = 0; i < count; i++) {
+      const radius = 15 + (i % 3) * 4;
+      roamingYarns.push({
+        x: width * 0.15 + Math.random() * width * 0.7,
+        y: floorY - radius + 8,
+        vx: (Math.random() > 0.5 ? 1 : -1) * (35 + Math.random() * 45),
+        r: radius,
+        angle: Math.random() * Math.PI * 2,
+        color: YARN_PALETTE[i % YARN_PALETTE.length],
+        hopCooldown: 0.6 + Math.random() * 2.2
+      });
+    }
+  }
+
+  // --- Math Task Generator (4 Grades anchored to Skvortsova & Onopriyenko Grade 1, Part 1: counting & comparing sets / missing number / composition) ---
+  function randInt(min, max) {
+    return Math.floor(Math.random() * (max - min + 1)) + min;
+  }
+
+  function shuffle(arr) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  function makeChoices(correctVal, minVal, maxVal, formatter = (v) => String(v)) {
+    const set = new Set([correctVal]);
+    let guard = 0;
+    while (set.size < 4 && guard < 80) {
+      guard++;
+      const delta = randInt(-4, 4);
+      const cand = correctVal + (delta === 0 ? (Math.random() > 0.5 ? 1 : -1) : delta);
+      if (cand >= minVal && cand <= maxVal) {
+        set.add(cand);
+      }
+    }
+    let fallback = minVal;
+    while (set.size < 4) {
+      if (!set.has(fallback)) set.add(fallback);
+      fallback++;
+    }
+    return shuffle(Array.from(set)).map((val) => ({
+      raw: val,
+      label: formatter(val),
+      correct: val === correctVal
+    }));
+  }
+
+  function generateTask(g, s) {
+    // Grade 1: Exact spirit of Grade 1 Part 1 — counting objects in groups, comparing quantities, or finding how many more / total within 10
+    if (g === 1) {
+      const mode = s % 3;
+      if (mode === 0) {
+        // Count two groups of yarn balls on shelves/floor -> total (within 10)
+        const a = randInt(1, 5);
+        const b = randInt(1, Math.min(5, 10 - a));
+        const ans = a + b;
+        return {
+          kind: 'groups_sum',
+          leftCount: a,
+          rightCount: b,
+          symbol: '+',
+          answer: ans,
+          choices: makeChoices(ans, 2, 10)
+        };
+      } else if (mode === 1) {
+        // Group of yarns, some roll away -> how many left (within 10)
+        const total = randInt(4, 10);
+        const away = randInt(1, Math.min(4, total - 1));
+        const ans = total - away;
+        return {
+          kind: 'groups_sub',
+          leftCount: total,
+          rightCount: away,
+          symbol: '−',
+          answer: ans,
+          choices: makeChoices(ans, 1, 9)
+        };
+      } else {
+        // Missing part in composition of a number up to 10 (e.g., 3 + ? = 7)
+        const whole = randInt(4, 10);
+        const part = randInt(1, whole - 1);
+        const ans = whole - part;
+        return {
+          kind: 'missing_part',
+          whole: whole,
+          knownPart: part,
+          answer: ans,
+          choices: makeChoices(ans, 1, 9)
+        };
+      }
+    }
+
+    // Grade 2: Same theme (counting/grouping yarn balls & steps), larger numbers up to 100, bridging tens & two-step operations
+    if (g === 2) {
+      const mode = s % 3;
+      if (mode === 0) {
+        // Bridging ten addition, e.g. 28 + 7 or 36 + 8
+        const tens = randInt(1, 6) * 10;
+        const a = tens + randInt(5, 9);
+        const b = randInt(3, 8);
+        const ans = a + b;
+        return {
+          kind: 'expr',
+          exprText: `${a} + ${b} = ?`,
+          leftCount: Math.min(9, a % 10),
+          rightCount: Math.min(9, b),
+          symbol: '+',
+          answer: ans,
+          choices: makeChoices(ans, ans - 8, ans + 8)
+        };
+      } else if (mode === 1) {
+        // Two-step yarn sorting: basket has A, cat adds B, C rolls away
+        const a = randInt(15, 45);
+        const b = randInt(6, 18);
+        const c = randInt(4, 12);
+        const ans = a + b - c;
+        return {
+          kind: 'expr',
+          exprText: `${a} + ${b} − ${c} = ?`,
+          leftCount: 5,
+          rightCount: 4,
+          symbol: '±',
+          answer: ans,
+          choices: makeChoices(ans, Math.max(1, ans - 10), ans + 10)
+        };
+      } else {
+        // Bridging ten subtraction, e.g. 52 - 7
+        const tens = randInt(2, 7) * 10;
+        const a = tens + randInt(1, 4);
+        const b = randInt(5, 9);
+        const ans = a - b;
+        return {
+          kind: 'expr',
+          exprText: `${a} − ${b} = ?`,
+          leftCount: 6,
+          rightCount: 3,
+          symbol: '−',
+          answer: ans,
+          choices: makeChoices(ans, Math.max(1, ans - 8), ans + 8)
+        };
+      }
+    }
+
+    // Grade 3: Numbers within 1000, multiplication / division or two-step word logic of grouping
+    if (g === 3) {
+      const mode = s % 3;
+      if (mode === 0) {
+        // Equal groups of yarn skeins: bags * skeins = total
+        const bags = randInt(3, 9);
+        const perBag = randInt(4, 9);
+        const ans = bags * perBag;
+        return {
+          kind: 'expr',
+          exprText: `${bags} × ${perBag} = ?`,
+          leftCount: Math.min(7, bags),
+          rightCount: Math.min(7, perBag),
+          symbol: '×',
+          answer: ans,
+          choices: makeChoices(ans, Math.max(4, ans - 12), ans + 12)
+        };
+      } else if (mode === 1) {
+        // Division into equal baskets within 100 / 1000
+        const divisor = randInt(3, 8);
+        const quotient = randInt(6, 15);
+        const dividend = divisor * quotient;
+        return {
+          kind: 'expr',
+          exprText: `${dividend} : ${divisor} = ?`,
+          leftCount: Math.min(8, divisor),
+          rightCount: Math.min(8, quotient),
+          symbol: ':',
+          answer: quotient,
+          choices: makeChoices(quotient, Math.max(1, quotient - 6), quotient + 6)
+        };
+      } else {
+        // Hundreds addition/subtraction up to 1000 + multiplication step
+        const h1 = randInt(120, 480);
+        const h2 = randInt(60, 240);
+        const ans = h1 + h2;
+        return {
+          kind: 'expr',
+          exprText: `${h1} + ${h2} = ?`,
+          leftCount: 5,
+          rightCount: 5,
+          symbol: '+',
+          answer: ans,
+          choices: makeChoices(ans, Math.max(100, ans - 90), ans + 90)
+        };
+      }
+    }
+
+    // Grade 4: Multi-digit numbers, fractions of a whole skein, or compound expressions
+    const mode = s % 3;
+    if (mode === 0) {
+      // Fraction of a set of yarn balls (e.g., 1/4 of 24 or 3/5 of 20)
+      const denoms = [4, 5, 6, 8];
+      const d = denoms[randInt(0, denoms.length - 1)];
+      const num = d === 4 ? randInt(1, 3) : randInt(1, d - 1);
+      const mult = randInt(3, 8);
+      const total = d * mult;
+      const ans = num * mult;
+      return {
+        kind: 'fraction',
+        fracText: `${num}/${d} × ${total} = ?`,
+        denom: d,
+        numer: num,
+        totalSet: total,
+        answer: ans,
+        choices: makeChoices(ans, Math.max(1, ans - 8), ans + 10)
+      };
+    } else if (mode === 1) {
+      // Multi-digit arithmetic (thousands)
+      const a = randInt(1200, 4800);
+      const b = randInt(350, 1450);
+      const isAdd = s % 2 === 0;
+      const ans = isAdd ? a + b : a - b;
+      return {
+        kind: 'expr',
+        exprText: `${a} ${isAdd ? '+' : '−'} ${b} = ?`,
+        leftCount: 6,
+        rightCount: 4,
+        symbol: isAdd ? '+' : '−',
+        answer: ans,
+        choices: makeChoices(ans, Math.max(100, ans - 450), ans + 450)
+      };
+    } else {
+      // Compound expression with parentheses
+      const a = randInt(12, 25);
+      const b = randInt(4, 9);
+      const c = randInt(3, 6);
+      const ans = (a + b) * c;
+      return {
+        kind: 'expr',
+        exprText: `(${a} + ${b}) × ${c} = ?`,
+        leftCount: 5,
+        rightCount: 5,
+        symbol: '×',
+        answer: ans,
+        choices: makeChoices(ans, Math.max(10, ans - 25), ans + 25)
+      };
+    }
+  }
+
+  function renderChoiceButtons() {
+    choicesRow.innerHTML = '';
+    if (!currentTask || victoryMode) return;
+    currentTask.choices.forEach((ch, idx) => {
+      const btn = document.createElement('button');
+      btn.className = 'yarn-choice-btn';
+      btn.textContent = ch.label;
+      btn.style.background = CHOICE_COLORS[idx % CHOICE_COLORS.length];
+      btn.addEventListener('click', () => handleAnswer(ch, btn));
+      choicesRow.appendChild(btn);
+    });
+  }
+
+  function startNewRun() {
+    stage = 0;
+    victoryMode = false;
+    victoryTimer = 0;
+    lockedInput = false;
+    basket.collectedColors = [];
+    cat.hasYarn = false;
+    spawnRoamingYarns();
+    loadStageTask();
+  }
+
+  function loadStageTask() {
+    currentTask = generateTask(grade, stage);
+    lockedInput = false;
+    renderChoiceButtons();
+  }
+
+  function handleAnswer(choice, btnEl) {
+    if (lockedInput || victoryMode || !currentTask) return;
+    if (choice.correct) {
+      lockedInput = true;
+      sfx.playCorrect(stage);
+
+      const yarnColor = YARN_PALETTE[stage % YARN_PALETTE.length];
+      cat.happyTimer = 1.1;
+      cat.earWiggle = 1.0;
+      cat.hasYarn = true;
+      cat.yarnColor = yarnColor;
+      cat.targetX = basket.x - 105;
+      cat.targetY = basket.y - 6;
+      cat.facing = 1;
+
+      basket.wobble = 1.0;
+      basket.collectedColors.push(yarnColor);
+
+      const rect = btnEl.getBoundingClientRect();
+      spawnBurst(rect.left + rect.width / 2, rect.top, yarnColor, 22);
+      spawnBurst(basket.x, basket.y - 24, yarnColor, 26);
+
+      stage++;
+      if (stage >= TOTAL_STAGES) {
+        stageAdvanceTimer = 1.05;
+        setTimeout(() => {
+          victoryMode = true;
+          victoryTimer = 0;
+          lockedInput = false;
+          choicesRow.innerHTML = '';
+          sfx.playVictory();
+          spawnBurst(basket.x, basket.y - 40, '#ffd166', 45);
+          spawnBurst(cat.x, cat.y - 50, '#ff7b1c', 35);
+        }, 950);
+      } else {
+        stageAdvanceTimer = 1.05;
+        setTimeout(() => {
+          cat.hasYarn = false;
+          cat.targetX = width * 0.24;
+          cat.targetY = height * 0.72 - 10;
+          loadStageTask();
+        }, 1000);
+      }
+    } else {
+      // Funny, friendly reaction without penalty
+      sfx.playWrong();
+      cat.dizzyTimer = 0.95;
+      cat.earWiggle = 1.4;
+      cat.hopPhase += 3.2;
+      const rect = btnEl.getBoundingClientRect();
+      spawnBurst(rect.left + rect.width / 2, rect.top + 10, '#ffbe0b', 12);
+      floatingBadges.push({
+        x: cat.x,
+        y: cat.y - 95,
+        vy: -42,
+        alpha: 1,
+        symbol: '♪'
+      });
+      btnEl.style.transform = 'translateX(-8px) rotate(-3deg)';
+      setTimeout(() => {
+        btnEl.style.transform = 'translateX(8px) rotate(3deg)';
+      }, 80);
+      setTimeout(() => {
+        btnEl.style.transform = '';
+      }, 170);
+    }
+  }
+
+  function spawnBurst(x, y, color, n) {
+    for (let i = 0; i < n; i++) {
+      const ang = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.4;
+      const spd = 70 + Math.random() * 190;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 90,
+        r: 4 + Math.random() * 5,
+        color,
+        life: 0.75 + Math.random() * 0.45,
+        maxLife: 1.2
+      });
+    }
+  }
+
+  // --- Controls ---
+  gradeBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sfx.playPop();
+      grade = Number(btn.dataset.grade);
+      gradeBtns.forEach((b) => b.classList.toggle('active', b === btn));
+      startNewRun();
+    });
+  });
+
+  langBtn.addEventListener('click', () => {
+    sfx.playPop();
+    lang = lang === 'uk' ? 'ru' : 'uk';
+    langBtn.textContent = lang === 'uk' ? 'УКР' : 'РУС';
+  });
+
+  nextBtn.addEventListener('click', () => {
+    sfx.playPop();
+    if (victoryMode) {
+      startNewRun();
+      return;
+    }
+    stage = (stage + 1) % TOTAL_STAGES;
+    if (stage === 0) {
+      basket.collectedColors = [];
+    }
+    cat.hasYarn = false;
+    cat.targetX = width * 0.24;
+    cat.targetY = height * 0.72 - 10;
+    loadStageTask();
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    if (victoryMode) {
+      startNewRun();
+      return;
+    }
+    const floorY = height * 0.72;
+    cat.targetX = Math.max(90, Math.min(width - 140, px));
+    cat.targetY = Math.max(floorY - 70, Math.min(floorY + 12, py));
+    cat.hopPhase += 1.6;
+    sfx.playPop();
+    spawnBurst(px, py, '#ff9f1c', 8);
+  });
+
+  window.addEventListener('resize', resize);
+
+  // --- Drawing Helpers (Custom vector & canvas art, zero emojis, zero white boxes) ---
+  function drawRoundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawBackground(time) {
+    const floorY = height * 0.72;
+
+    // Warm sunlit living room wall gradient
+    const wallGrad = ctx.createLinearGradient(0, 0, 0, floorY);
+    wallGrad.addColorStop(0, '#ffe8c2');
+    wallGrad.addColorStop(0.55, '#ffd08e');
+    wallGrad.addColorStop(1, '#f4ad64');
+    ctx.fillStyle = wallGrad;
+    ctx.fillRect(0, 0, width, floorY);
+
+    // Subtle striped wallpaper pattern
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 250, 238, 0.22)';
+    const stripeW = 48;
+    for (let x = 0; x < width; x += stripeW * 2) {
+      ctx.fillRect(x, 0, stripeW, floorY);
+    }
+    ctx.restore();
+
+    // Sunlit window on upper-left with animated light beam
+    const winX = Math.max(70, width * 0.08);
+    const winY = Math.max(68, height * 0.12);
+    const winW = Math.min(190, width * 0.18);
+    const winH = Math.min(180, height * 0.25);
+
+    ctx.save();
+    const rayGrad = ctx.createPolygonGradient ? null : ctx.createLinearGradient(winX + winW * 0.5, winY + winH, winX + winW * 1.4, floorY);
+    if (rayGrad) {
+      rayGrad.addColorStop(0, 'rgba(255, 250, 210, 0.34)');
+      rayGrad.addColorStop(1, 'rgba(255, 250, 210, 0.0)');
+      ctx.fillStyle = rayGrad;
+      ctx.beginPath();
+      ctx.moveTo(winX, winY + winH);
+      ctx.lineTo(winX + winW, winY + winH);
+      ctx.lineTo(winX + winW * 2.2, floorY);
+      ctx.lineTo(winX - winW * 0.4, floorY);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Window sky & frame
+    drawRoundRect(winX, winY, winW, winH, 18);
+    const skyGrad = ctx.createLinearGradient(0, winY, 0, winY + winH);
+    skyGrad.addColorStop(0, '#7dd3fc');
+    skyGrad.addColorStop(1, '#e0f2fe');
+    ctx.fillStyle = skyGrad;
+    ctx.fill();
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = '#9c5221';
+    ctx.stroke();
+
+    // Drifting outside clouds
+    const cloudOffset = ((time * 14) % (winW + 60)) - 30;
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath();
+    ctx.arc(winX + cloudOffset, winY + winH * 0.45, 16, 0, Math.PI * 2);
+    ctx.arc(winX + cloudOffset + 14, winY + winH * 0.42, 20, 0, Math.PI * 2);
+    ctx.arc(winX + cloudOffset + 30, winY + winH * 0.46, 14, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cross muntins
+    ctx.strokeStyle = '#9c5221';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(winX + winW / 2, winY);
+    ctx.lineTo(winX + winW / 2, winY + winH);
+    ctx.moveTo(winX, winY + winH / 2);
+    ctx.lineTo(winX + winW, winY + winH / 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Wooden floor planks
+    const floorGrad = ctx.createLinearGradient(0, floorY, 0, height);
+    floorGrad.addColorStop(0, '#b56528');
+    floorGrad.addColorStop(0.3, '#8f4716');
+    floorGrad.addColorStop(1, '#592909');
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(0, floorY, width, height - floorY);
+
+    // Baseboard trim
+    ctx.fillStyle = '#733710';
+    ctx.fillRect(0, floorY - 10, width, 12);
+
+    // Plank lines
+    ctx.strokeStyle = 'rgba(42, 17, 2, 0.35)';
+    ctx.lineWidth = 2;
+    const rows = 4;
+    for (let r = 1; r <= rows; r++) {
+      const py = floorY + ((height - floorY) / rows) * r;
+      ctx.beginPath();
+      ctx.moveTo(0, py);
+      ctx.lineTo(width, py);
+      ctx.stroke();
+    }
+
+    // Woven round rug in center-left
+    const rugX = width * 0.42;
+    const rugY = floorY + (height - floorY) * 0.34;
+    const rugRx = Math.min(260, width * 0.24);
+    const rugRy = Math.min(62, (height - floorY) * 0.26);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(rugX, rugY, rugRx, rugRy, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#e85d04';
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#ffba08';
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.ellipse(rugX, rugY, rugRx * 0.72, rugRy * 0.72, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = '#fff3b0';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+
+    // Ambient floating dust/sun motes
+    dustMotes.forEach((m) => {
+      ctx.fillStyle = 'rgba(255, 252, 232, 0.45)';
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  function drawYarnBall(x, y, r, color, angle = 0) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+
+    // Soft shadow
+    ctx.fillStyle = 'rgba(30, 12, 0, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.85, r * 0.85, r * 0.28, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Base sphere gradient
+    const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.22, color);
+    grad.addColorStop(1, '#2d1104');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Wound thread arcs clipped inside ball
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 1, 0, Math.PI * 2);
+    ctx.clip();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(-r * 0.2, -r * 0.1, r * 0.8, -0.8, 1.3);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(20, 6, 0, 0.32)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(r * 0.25, r * 0.15, r * 0.75, 0.8, 2.9);
+    ctx.stroke();
+    ctx.restore();
+
+    // Loose trailing yarn tail
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(r * 0.7, r * 0.4);
+    ctx.quadraticCurveTo(r * 1.35, r * 0.2, r * 1.45, r * 0.85);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawTaskBoard(time) {
+    if (!currentTask) return;
+    const boardW = Math.min(540, width * 0.56);
+    const boardH = Math.min(195, height * 0.28);
+    const bx = (width - boardW) / 2;
+    const by = Math.max(66, height * 0.09);
+
+    ctx.save();
+    // Wooden & tangerine task banner (zero white rectangles)
+    drawRoundRect(bx + 6, by + 8, boardW, boardH, 26);
+    ctx.fillStyle = 'rgba(42, 16, 2, 0.32)';
+    ctx.fill();
+
+    const cardGrad = ctx.createLinearGradient(bx, by, bx, by + boardH);
+    cardGrad.addColorStop(0, '#fff4dc');
+    cardGrad.addColorStop(1, '#ffe0a8');
+    drawRoundRect(bx, by, boardW, boardH, 26);
+    ctx.fillStyle = cardGrad;
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#d96b18';
+    ctx.stroke();
+
+    // Stage progress pips along top edge of board
+    const pipSpacing = 24;
+    const startPipX = bx + boardW / 2 - ((TOTAL_STAGES - 1) * pipSpacing) / 2;
+    for (let i = 0; i < TOTAL_STAGES; i++) {
+      ctx.beginPath();
+      ctx.arc(startPipX + i * pipSpacing, by + 18, 7, 0, Math.PI * 2);
+      if (i < stage) {
+        ctx.fillStyle = YARN_PALETTE[i % YARN_PALETTE.length];
+        ctx.fill();
+      } else if (i === stage) {
+        ctx.fillStyle = '#ff7b1c';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#5c2404';
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = 'rgba(140, 75, 25, 0.22)';
+        ctx.fill();
+      }
+    }
+
+    const centerX = bx + boardW / 2;
+    const centerY = by + boardH * 0.58;
+
+    if (currentTask.kind === 'groups_sum' || currentTask.kind === 'groups_sub') {
+      // Visual groups of yarn balls on left and right of operator
+      const leftSpan = Math.min(180, boardW * 0.32);
+      const rightSpan = Math.min(180, boardW * 0.32);
+      const rBall = Math.min(16, boardH * 0.09);
+
+      for (let i = 0; i < currentTask.leftCount; i++) {
+        const cols = Math.min(currentTask.leftCount, 3);
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const gx = centerX - boardW * 0.26 + (col - (cols - 1) / 2) * (rBall * 2.45);
+        const gy = centerY + (row - 0.35) * (rBall * 2.4);
+        drawYarnBall(gx, gy, rBall, YARN_PALETTE[i % YARN_PALETTE.length], Math.sin(time * 2 + i) * 0.15);
+      }
+
+      ctx.fillStyle = '#b84200';
+      ctx.font = '800 38px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(currentTask.symbol, centerX, centerY);
+
+      for (let j = 0; j < currentTask.rightCount; j++) {
+        const cols = Math.min(currentTask.rightCount, 3);
+        const col = j % cols;
+        const row = Math.floor(j / cols);
+        const gx = centerX + boardW * 0.26 + (col - (cols - 1) / 2) * (rBall * 2.45);
+        const gy = centerY + (row - 0.35) * (rBall * 2.4);
+        drawYarnBall(gx, gy, rBall, YARN_PALETTE[(j + 2) % YARN_PALETTE.length], Math.cos(time * 2 + j) * 0.15);
+      }
+
+      // Question mark badge on right
+      ctx.fillStyle = '#5c2404';
+      ctx.font = '800 34px system-ui, sans-serif';
+      ctx.fillText('= ?', centerX + boardW * 0.42, centerY);
+    } else if (currentTask.kind === 'missing_part') {
+      // Whole number skein + known part skein + missing part skein
+      const rBall = Math.min(18, boardH * 0.1);
+      drawYarnBall(centerX - boardW * 0.28, centerY - 6, rBall + 4, '#ff7b1c', Math.sin(time * 2) * 0.1);
+      ctx.fillStyle = '#5c2404';
+      ctx.font = '800 28px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(currentTask.whole), centerX - boardW * 0.28, centerY + rBall + 18);
+
+      ctx.fillText('=', centerX - boardW * 0.13, centerY);
+
+      drawYarnBall(centerX + boardW * 0.04, centerY - 6, rBall, '#22a6f2', Math.cos(time * 2) * 0.1);
+      ctx.fillText(String(currentTask.knownPart), centerX + boardW * 0.04, centerY + rBall + 18);
+
+      ctx.fillText('+', centerX + boardW * 0.19, centerY);
+
+      // Dashed mystery skein
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = '#c92a2a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(centerX + boardW * 0.33, centerY, rBall + 2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = '#c92a2a';
+      ctx.font = '800 26px system-ui, sans-serif';
+      ctx.fillText('?', centerX + boardW * 0.33, centerY + 1);
+    } else if (currentTask.kind === 'fraction') {
+      // Visual fraction segments + formula
+      const segs = currentTask.denom;
+      const rPie = Math.min(34, boardH * 0.18);
+      const pieX = centerX - boardW * 0.28;
+      const pieY = centerY + 4;
+
+      for (let i = 0; i < segs; i++) {
+        const a0 = (Math.PI * 2 * i) / segs - Math.PI / 2;
+        const a1 = (Math.PI * 2 * (i + 1)) / segs - Math.PI / 2;
+        ctx.beginPath();
+        ctx.moveTo(pieX, pieY);
+        ctx.arc(pieX, pieY, rPie, a0, a1);
+        ctx.closePath();
+        ctx.fillStyle = i < currentTask.numer ? '#ff7b1c' : 'rgba(255,255,255,0.45)';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#6b2d07';
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = '#4a1c02';
+      ctx.font = '800 32px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(currentTask.fracText, centerX + boardW * 0.11, centerY + 4);
+    } else {
+      // Grade 2/3/4 numeric expression
+      ctx.fillStyle = '#4a1c02';
+      ctx.font = `800 ${Math.min(44, Math.floor(boardW * 0.082))}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(currentTask.exprText, centerX, centerY + 4);
+    }
+
+    ctx.restore();
+  }
+
+  function drawBasket(time) {
+    const bx = basket.x;
+    const by = basket.y;
+    const wobbleAng = Math.sin(time * 24) * 0.08 * basket.wobble;
+
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate(wobbleAng);
+
+    // Collected yarn balls sitting inside the basket
+    basket.collectedColors.forEach((col, idx) => {
+      const colX = -24 + (idx % 3) * 24;
+      const colY = -18 - Math.floor(idx / 3) * 18;
+      drawYarnBall(colX, colY, 15, col, idx * 0.5);
+    });
+
+    // Woven basket body
+    const bw = 96;
+    const bh = 58;
+    const grad = ctx.createLinearGradient(-bw / 2, 0, bw / 2, bh);
+    grad.addColorStop(0, '#d98a3c');
+    grad.addColorStop(1, '#8c4b14');
+
+    ctx.beginPath();
+    ctx.moveTo(-bw / 2, 0);
+    ctx.lineTo(bw / 2, 0);
+    ctx.lineTo(bw * 0.38, bh);
+    ctx.lineTo(-bw * 0.38, bh);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = '#592906';
+    ctx.stroke();
+
+    // Basket weave lines
+    ctx.strokeStyle = 'rgba(72, 28, 4, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-bw * 0.45, bh * 0.33);
+    ctx.lineTo(bw * 0.45, bh * 0.33);
+    ctx.moveTo(-bw * 0.42, bh * 0.66);
+    ctx.lineTo(bw * 0.42, bh * 0.66);
+    ctx.stroke();
+
+    // Top rim
+    drawRoundRect(-bw / 2 - 5, -7, bw + 10, 13, 6);
+    ctx.fillStyle = '#e89d4c';
+    ctx.fill();
+    ctx.strokeStyle = '#592906';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawTangerineCat(time) {
+    const hopOffset = Math.abs(Math.sin(cat.hopPhase)) * -18;
+    const dizzySpin = cat.dizzyTimer > 0 ? Math.sin(time * 26) * 0.14 : 0;
+    const happyBounce = cat.happyTimer > 0 ? Math.abs(Math.sin(time * 16)) * -10 : 0;
+
+    ctx.save();
+    ctx.translate(cat.x, cat.y + hopOffset + happyBounce);
+    ctx.scale(cat.facing, 1);
+    ctx.rotate(dizzySpin);
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(28, 10, 0, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(0, 12 - hopOffset - happyBounce, 42, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Wagging striped tangerine tail
+    const tailSwing = Math.sin(cat.tailPhase) * 0.42;
+    ctx.save();
+    ctx.translate(-26, -12);
+    ctx.rotate(tailSwing);
+    ctx.strokeStyle = '#ff7b1c';
+    ctx.lineWidth = 12;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-24, -18, -18, -44);
+    ctx.stroke();
+    ctx.strokeStyle = '#b84200';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-12, -14);
+    ctx.lineTo(-20, -18);
+    ctx.moveTo(-17, -28);
+    ctx.lineTo(-24, -30);
+    ctx.stroke();
+    ctx.restore();
+
+    // Body (chubby tangerine kitten)
+    const bodyGrad = ctx.createRadialGradient(-6, -18, 6, 0, -12, 38);
+    bodyGrad.addColorStop(0, '#ffa94d');
+    bodyGrad.addColorStop(1, '#e85d04');
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, -12, 32, 26, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#6b2703';
+    ctx.stroke();
+
+    // Cream belly patch
+    ctx.fillStyle = '#fff0d4';
+    ctx.beginPath();
+    ctx.ellipse(6, -8, 16, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Paws
+    ctx.fillStyle = '#fff0d4';
+    ctx.beginPath();
+    ctx.ellipse(-12, 8, 9, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(14, 8, 9, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#6b2703';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Head
+    const headX = 12;
+    const headY = -42;
+    const earWig = Math.sin(time * 28) * 0.14 * cat.earWiggle;
+
+    // Left & right pointy ears
+    function drawEar(ox, oy, tilt) {
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.rotate(tilt + earWig);
+      ctx.fillStyle = '#ff7b1c';
+      ctx.beginPath();
+      ctx.moveTo(-11, 4);
+      ctx.lineTo(0, -22);
+      ctx.lineTo(11, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#6b2703';
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffadad';
+      ctx.beginPath();
+      ctx.moveTo(-6, 2);
+      ctx.lineTo(0, -14);
+      ctx.lineTo(6, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    drawEar(headX - 16, headY - 12, -0.25);
+    drawEar(headX + 16, headY - 12, 0.25);
+
+    // Head circle
+    const headGrad = ctx.createRadialGradient(headX - 5, headY - 8, 5, headX, headY, 27);
+    headGrad.addColorStop(0, '#ffb35c');
+    headGrad.addColorStop(1, '#f0650e');
+    ctx.fillStyle = headGrad;
+    ctx.beginPath();
+    ctx.arc(headX, headY, 25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#6b2703';
+    ctx.stroke();
+
+    // Forehead tabby stripes
+    ctx.strokeStyle = '#b84200';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(headX - 5, headY - 22);
+    ctx.lineTo(headX - 4, headY - 12);
+    ctx.moveTo(headX + 2, headY - 23);
+    ctx.lineTo(headX + 2, headY - 12);
+    ctx.moveTo(headX + 9, headY - 21);
+    ctx.lineTo(headX + 8, headY - 12);
+    ctx.stroke();
+
+    // Eyes
+    if (cat.happyTimer > 0) {
+      // Happy curved eyes
+      ctx.strokeStyle = '#2b1002';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(headX - 8, headY - 2, 5.5, Math.PI * 1.1, Math.PI * 1.9);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(headX + 10, headY - 2, 5.5, Math.PI * 1.1, Math.PI * 1.9);
+      ctx.stroke();
+    } else if (cat.dizzyTimer > 0) {
+      // Silly dizzy eyes
+      ctx.strokeStyle = '#2b1002';
+      ctx.lineWidth = 2.5;
+      [headX - 8, headX + 10].forEach((ex) => {
+        ctx.beginPath();
+        ctx.arc(ex, headY - 2, 6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(ex - 3, headY - 5);
+        ctx.lineTo(ex + 3, headY + 1);
+        ctx.moveTo(ex + 3, headY - 5);
+        ctx.lineTo(ex - 3, headY + 1);
+        ctx.stroke();
+      });
+    } else {
+      // Bright curious eyes
+      [headX - 8, headX + 10].forEach((ex) => {
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(ex, headY - 2, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1d3557';
+        ctx.beginPath();
+        ctx.arc(ex + 1.5, headY - 2, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(ex + 2.8, headY - 3.6, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    // Rosy cheeks
+    ctx.fillStyle = 'rgba(255, 107, 129, 0.45)';
+    ctx.beginPath();
+    ctx.arc(headX - 15, headY + 5, 5, 0, Math.PI * 2);
+    ctx.arc(headX + 17, headY + 5, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Pink nose & kitty mouth
+    ctx.fillStyle = '#ff6b8b';
+    ctx.beginPath();
+    ctx.moveTo(headX - 1, headY + 5);
+    ctx.lineTo(headX + 5, headY + 5);
+    ctx.lineTo(headX + 2, headY + 9);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#2b1002';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(headX - 1, headY + 10, 4, 0.1, Math.PI * 0.9);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(headX + 5, headY + 10, 4, 0.1, Math.PI * 0.9);
+    ctx.stroke();
+
+    // Whiskers
+    ctx.strokeStyle = '#4a1c02';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(headX - 18, headY + 4);
+    ctx.lineTo(headX - 31, headY + 1);
+    ctx.moveTo(headX - 18, headY + 9);
+    ctx.lineTo(headX - 31, headY + 11);
+    ctx.moveTo(headX + 20, headY + 4);
+    ctx.lineTo(headX + 33, headY + 1);
+    ctx.moveTo(headX + 20, headY + 9);
+    ctx.lineTo(headX + 33, headY + 11);
+    ctx.stroke();
+
+    // Held yarn ball when celebrating
+    if (cat.hasYarn) {
+      drawYarnBall(headX + 28, headY + 16, 15, cat.yarnColor, time * 5);
+    }
+
+    ctx.restore();
+  }
+
+  function drawVictoryBanner(time) {
+    const bw = Math.min(480, width * 0.62);
+    const bh = 130;
+    const bx = (width - bw) / 2;
+    const by = Math.max(85, height * 0.14) + Math.sin(time * 4) * 6;
+
+    ctx.save();
+    drawRoundRect(bx, by, bw, bh, 28);
+    const g = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
+    g.addColorStop(0, '#ffbe0b');
+    g.addColorStop(0.5, '#fb5607');
+    g.addColorStop(1, '#ff006e');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#fff3b0';
+    ctx.stroke();
+
+    // Spinning star emblem drawn on canvas
+    const sx = bx + 64;
+    const sy = by + bh / 2;
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(time * 1.4);
+    ctx.fillStyle = '#fff9db';
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? 28 : 13;
+      const a = (Math.PI * i) / 5;
+      if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Cheerful musical/celebration bars
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 34px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('★ ★ ★', bx + bw * 0.58, by + bh * 0.42);
+    ctx.font = '800 24px system-ui, sans-serif';
+    ctx.fillText('6 / 6', bx + bw * 0.58, by + bh * 0.72);
+    ctx.restore();
+  }
+
+  // --- Main Loop ---
+  let lastTime = performance.now();
+
+  function update(dt, time) {
+    // Update ambient dust motes
+    dustMotes.forEach((m) => {
+      m.x += m.speedX * dt + Math.sin(time + m.phase) * 6 * dt;
+      m.y += m.speedY * dt;
+      if (m.x < 0) m.x += width;
+      if (m.x > width) m.x -= width;
+      if (m.y < height * 0.08) m.y = height * 0.65;
+      if (m.y > height * 0.68) m.y = height * 0.1;
+    });
+
+    // Update roaming yarn balls on floor
+    const floorY = height * 0.72;
+    roamingYarns.forEach((yBall) => {
+      yBall.x += yBall.vx * dt;
+      yBall.angle += (yBall.vx / Math.max(10, yBall.r)) * dt;
+      if (yBall.x < yBall.r + 24) {
+        yBall.x = yBall.r + 24;
+        yBall.vx = Math.abs(yBall.vx);
+      }
+      if (yBall.x > width - yBall.r - 24) {
+        yBall.x = width - yBall.r - 24;
+        yBall.vx = -Math.abs(yBall.vx);
+      }
+      yBall.y = floorY - yBall.r + 10;
+    });
+
+    // Update cat movement
+    const dx = cat.targetX - cat.x;
+    const dy = cat.targetY - cat.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 3) {
+      const spd = Math.min(340, dist * 5.5);
+      cat.x += (dx / dist) * spd * dt;
+      cat.y += (dy / dist) * spd * dt;
+      cat.hopPhase += spd * dt * 0.09;
+      if (Math.abs(dx) > 4) cat.facing = dx >= 0 ? 1 : -1;
+    } else if (cat.happyTimer > 0) {
+      cat.hopPhase += dt * 12;
+    } else {
+      cat.hopPhase = 0;
+    }
+
+    cat.tailPhase += dt * (cat.happyTimer > 0 ? 14 : 5);
+    if (cat.happyTimer > 0) cat.happyTimer = Math.max(0, cat.happyTimer - dt);
+    if (cat.dizzyTimer > 0) cat.dizzyTimer = Math.max(0, cat.dizzyTimer - dt);
+    if (cat.earWiggle > 0) cat.earWiggle = Math.max(0, cat.earWiggle - dt * 1.4);
+    if (basket.wobble > 0) basket.wobble = Math.max(0, basket.wobble - dt * 2.2);
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 420 * dt;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // Update floating music notes
+    for (let i = floatingBadges.length - 1; i >= 0; i--) {
+      const fb = floatingBadges[i];
+      fb.y += fb.vy * dt;
+      fb.alpha -= dt * 1.1;
+      if (fb.alpha <= 0) floatingBadges.splice(i, 1);
+    }
+
+    if (victoryMode) {
+      victoryTimer += dt;
+      if (Math.random() < dt * 4) {
+        spawnBurst(
+          width * 0.2 + Math.random() * width * 0.6,
+          height * 0.2 + Math.random() * height * 0.35,
+          YARN_PALETTE[randInt(0, YARN_PALETTE.length - 1)],
+          10
+        );
+      }
+    }
+  }
+
+  function render(time) {
+    ctx.clearRect(0, 0, width, height);
+    drawBackground(time);
+
+    // Draw roaming yarn balls
+    roamingYarns.forEach((yb) => {
+      drawYarnBall(yb.x, yb.y, yb.r, yb.color, yb.angle);
+    });
+
+    // Draw basket and cat in depth order
+    if (cat.y < basket.y) {
+      drawTangerineCat(time);
+      drawBasket(time);
+    } else {
+      drawBasket(time);
+      drawTangerineCat(time);
+    }
+
+    // Draw task board
+    if (!victoryMode) {
+      drawTaskBoard(time);
+    } else {
+      drawVictoryBanner(time);
+    }
+
+    // Draw particles
+    particles.forEach((p) => {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // Draw floating musical notes on silly mistake
+    floatingBadges.forEach((fb) => {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, fb.alpha);
+      ctx.fillStyle = '#fff3b0';
+      ctx.strokeStyle = '#6b2703';
+      ctx.lineWidth = 3;
+      ctx.font = '900 28px system-ui, sans-serif';
+      ctx.strokeText(fb.symbol, fb.x, fb.y);
+      ctx.fillText(fb.symbol, fb.x, fb.y);
+      ctx.restore();
+    });
+  }
+
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    const timeSec = now / 1000;
+    update(dt, timeSec);
+    render(timeSec);
+    requestAnimationFrame(loop);
+  }
+
+  // Boot
+  resize();
+  startNewRun();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
