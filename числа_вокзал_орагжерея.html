@@ -1,0 +1,3222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>1–20</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #141114;
+      touch-action: none;
+    }
+    #gameCanvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: default;
+    }
+    /* Single minimalist circular brass arrow button (top-right, no text) */
+    #nextSceneBtn {
+      position: fixed;
+      top: 20px;
+      right: 22px;
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      border: 3px solid rgba(244, 206, 128, 0.92);
+      background: radial-gradient(circle at 30% 26%, rgba(255, 242, 204, 0.42), rgba(58, 38, 20, 0.78) 68%, rgba(22, 14, 8, 0.94));
+      box-shadow:
+        0 8px 24px rgba(0, 0, 0, 0.55),
+        inset 0 2px 7px rgba(255, 240, 195, 0.52),
+        inset 0 -4px 10px rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+      z-index: 10;
+      outline: none;
+    }
+    #nextSceneBtn:hover {
+      transform: scale(1.1);
+      border-color: #FFE8A8;
+      box-shadow:
+        0 10px 30px rgba(0, 0, 0, 0.6),
+        0 0 22px rgba(255, 210, 115, 0.55),
+        inset 0 2px 9px rgba(255, 248, 220, 0.7);
+    }
+    #nextSceneBtn:active {
+      transform: scale(0.94);
+    }
+    #nextSceneBtn svg {
+      width: 32px;
+      height: 32px;
+      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.65));
+      transition: transform 0.2s ease;
+    }
+    #nextSceneBtn:hover svg {
+      transform: translateX(3px);
+    }
+    @media (max-width: 640px) {
+      #nextSceneBtn {
+        top: 12px;
+        right: 12px;
+        width: 54px;
+        height: 54px;
+      }
+      #nextSceneBtn svg {
+        width: 25px;
+        height: 25px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Minimalist wordless circular brass arrow button -->
+  <button id="nextSceneBtn" aria-label="Next">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#FFF0C4" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="4" y1="12" x2="20" y2="12"></line>
+      <polyline points="13 5 20 12 13 19"></polyline>
+    </svg>
+  </button>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. CANVAS & CLOSE-UP 1600x900 VIEWPORT SCALING (EDGE-TO-EDGE)
+      // =========================================================================
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const nextBtn = document.getElementById('nextSceneBtn');
+
+      const VW = 1600;
+      const VH = 900;
+
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let worldScale = 1;
+      let worldOffsetX = 0;
+      let worldOffsetY = 0;
+
+      function resizeCanvas() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+        canvas.style.width = viewW + 'px';
+        canvas.style.height = viewH + 'px';
+
+        // Fit 1600x900 tightly while drawing extended backgrounds to fill 100% of any aspect ratio
+        worldScale = Math.min(viewW / VW, viewH / VH);
+        worldOffsetX = (viewW - VW * worldScale) * 0.5;
+        worldOffsetY = (viewH - VH * worldScale) * 0.5;
+      }
+
+      function screenToWorld(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: (clientX - rect.left - worldOffsetX) / worldScale,
+          y: (clientY - rect.top - worldOffsetY) / worldScale
+        };
+      }
+
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+
+      // =========================================================================
+      // 2. PROCEDURAL WEB AUDIO API SOUND ENGINE
+      // =========================================================================
+      const Sound = (() => {
+        let actx = null;
+
+        function ensure() {
+          if (!actx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) actx = new AC();
+          }
+          if (actx && actx.state === 'suspended') {
+            actx.resume().catch(() => {});
+          }
+          return actx;
+        }
+
+        function noiseBuf(dur = 0.8) {
+          const c = ensure();
+          if (!c) return null;
+          const len = Math.floor(c.sampleRate * dur);
+          const buf = c.createBuffer(1, len, c.sampleRate);
+          const d = buf.getChannelData(0);
+          for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+          return buf;
+        }
+
+        return {
+          unlock() { ensure(); },
+
+          footstep(isWood = false) {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            const o = c.createOscillator();
+            const g = c.createGain();
+            o.type = 'triangle';
+            o.frequency.setValueAtTime(isWood ? 120 + Math.random() * 20 : 88 + Math.random() * 18, t);
+            o.frequency.exponentialRampToValueAtTime(34, t + 0.065);
+            g.gain.setValueAtTime(0.085, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+            o.connect(g);
+            g.connect(c.destination);
+            o.start(t);
+            o.stop(t + 0.075);
+          },
+
+          lampSwitch(on = true) {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            const o = c.createOscillator();
+            const g = c.createGain();
+            o.type = 'square';
+            o.frequency.setValueAtTime(on ? 1500 : 920, t);
+            o.frequency.exponentialRampToValueAtTime(210, t + 0.032);
+            g.gain.setValueAtTime(0.11, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.038);
+            o.connect(g);
+            g.connect(c.destination);
+            o.start(t);
+            o.stop(t + 0.042);
+
+            if (on) {
+              const hum = c.createOscillator();
+              const hg = c.createGain();
+              hum.type = 'sine';
+              hum.frequency.setValueAtTime(120, t + 0.03);
+              hg.gain.setValueAtTime(0.001, t + 0.03);
+              hg.gain.linearRampToValueAtTime(0.045, t + 0.16);
+              hg.gain.exponentialRampToValueAtTime(0.001, t + 0.95);
+              hum.connect(hg);
+              hg.connect(c.destination);
+              hum.start(t + 0.03);
+              hum.stop(t + 0.98);
+            }
+          },
+
+          benchCreak(isSea = false) {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            const o = c.createOscillator();
+            const flt = c.createBiquadFilter();
+            const g = c.createGain();
+            o.type = 'sawtooth';
+            o.frequency.setValueAtTime(145, t);
+            o.frequency.linearRampToValueAtTime(98, t + 0.2);
+            flt.type = 'lowpass';
+            flt.frequency.value = 320;
+            g.gain.setValueAtTime(0.06, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+            o.connect(flt);
+            flt.connect(g);
+            g.connect(c.destination);
+            o.start(t);
+            o.stop(t + 0.26);
+
+            const notes = isSea ? [392, 493.88, 587.33] : [523.25, 659.25, 783.99];
+            notes.forEach((f, i) => {
+              const ch = c.createOscillator();
+              const cg = c.createGain();
+              ch.type = 'sine';
+              ch.frequency.setValueAtTime(f, t + 0.09 + i * 0.07);
+              cg.gain.setValueAtTime(0.05, t + 0.09 + i * 0.07);
+              cg.gain.exponentialRampToValueAtTime(0.0008, t + 0.95 + i * 0.1);
+              ch.connect(cg);
+              cg.connect(c.destination);
+              ch.start(t + 0.09 + i * 0.07);
+              ch.stop(t + 1.1);
+            });
+          },
+
+          bronzeBell(deep = false) {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            const base = deep ? 330 : 440;
+            [
+              { m: 1, a: 0.16, d: 2.1 },
+              { m: 2, a: 0.09, d: 1.5 },
+              { m: 2.71, a: 0.07, d: 1.1 },
+              { m: 4, a: 0.045, d: 0.7 }
+            ].forEach(p => {
+              const o = c.createOscillator();
+              const g = c.createGain();
+              o.type = 'sine';
+              o.frequency.setValueAtTime(base * p.m, t);
+              g.gain.setValueAtTime(p.a, t);
+              g.gain.exponentialRampToValueAtTime(0.0008, t + p.d);
+              o.connect(g);
+              g.connect(c.destination);
+              o.start(t);
+              o.stop(t + p.d + 0.05);
+            });
+          },
+
+          trolleyRoll() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            const nb = noiseBuf(0.95);
+            if (!nb) return;
+            const src = c.createBufferSource();
+            src.buffer = nb;
+            const flt = c.createBiquadFilter();
+            flt.type = 'bandpass';
+            flt.frequency.setValueAtTime(150, t);
+            flt.frequency.linearRampToValueAtTime(210, t + 0.45);
+            flt.frequency.linearRampToValueAtTime(115, t + 0.9);
+            flt.Q.value = 2.6;
+            const g = c.createGain();
+            g.gain.setValueAtTime(0.01, t);
+            g.gain.linearRampToValueAtTime(0.18, t + 0.12);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.92);
+            src.connect(flt);
+            flt.connect(g);
+            g.connect(c.destination);
+            src.start(t);
+          },
+
+          ticketMachine() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            for (let i = 0; i < 6; i++) {
+              const o = c.createOscillator();
+              const g = c.createGain();
+              o.type = 'square';
+              o.frequency.setValueAtTime(300 + i * 45, t + i * 0.055);
+              g.gain.setValueAtTime(0.06, t + i * 0.055);
+              g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.055 + 0.032);
+              o.connect(g);
+              g.connect(c.destination);
+              o.start(t + i * 0.055);
+              o.stop(t + i * 0.055 + 0.036);
+            }
+            const ding = c.createOscillator();
+            const dg = c.createGain();
+            ding.type = 'sine';
+            ding.frequency.setValueAtTime(1568, t + 0.36);
+            dg.gain.setValueAtTime(0.14, t + 0.36);
+            dg.gain.exponentialRampToValueAtTime(0.001, t + 1.05);
+            ding.connect(dg);
+            dg.connect(c.destination);
+            ding.start(t + 0.36);
+            ding.stop(t + 1.08);
+          },
+
+          postboxClank() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            [0, 0.22].forEach((off, idx) => {
+              const o = c.createOscillator();
+              const g = c.createGain();
+              o.type = 'triangle';
+              o.frequency.setValueAtTime(idx === 0 ? 440 : 290, t + off);
+              o.frequency.exponentialRampToValueAtTime(95, t + off + 0.09);
+              g.gain.setValueAtTime(0.14, t + off);
+              g.gain.exponentialRampToValueAtTime(0.001, t + off + 0.11);
+              o.connect(g);
+              g.connect(c.destination);
+              o.start(t + off);
+              o.stop(t + off + 0.12);
+            });
+          },
+
+          songbirdChirp() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            // Melodic 3-note songbird trill
+            [
+              { st: 0.12, f1: 1850, f2: 2650, d: 0.13 },
+              { st: 0.28, f1: 2300, f2: 3100, d: 0.14 },
+              { st: 0.46, f1: 2700, f2: 2150, d: 0.18 }
+            ].forEach(n => {
+              const o = c.createOscillator();
+              const g = c.createGain();
+              o.type = 'sine';
+              o.frequency.setValueAtTime(n.f1, t + n.st);
+              o.frequency.exponentialRampToValueAtTime(n.f2, t + n.st + n.d);
+              g.gain.setValueAtTime(0.001, t + n.st);
+              g.gain.linearRampToValueAtTime(0.09, t + n.st + 0.03);
+              g.gain.exponentialRampToValueAtTime(0.001, t + n.st + n.d);
+              o.connect(g);
+              g.connect(c.destination);
+              o.start(t + n.st);
+              o.stop(t + n.st + n.d + 0.02);
+            });
+          },
+
+          splitFlapClack() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            for (let i = 0; i < 12; i++) {
+              const dt = i * 0.05;
+              const nb = noiseBuf(0.024);
+              if (nb) {
+                const src = c.createBufferSource();
+                src.buffer = nb;
+                const flt = c.createBiquadFilter();
+                flt.type = 'bandpass';
+                flt.frequency.value = 1750 + (i % 3) * 340;
+                const g = c.createGain();
+                g.gain.setValueAtTime(0.095, t + dt);
+                g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.022);
+                src.connect(flt);
+                flt.connect(g);
+                g.connect(c.destination);
+                src.start(t + dt);
+              }
+            }
+          },
+
+          waterSplash() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            const nb = noiseBuf(0.95);
+            if (nb) {
+              const src = c.createBufferSource();
+              src.buffer = nb;
+              const flt = c.createBiquadFilter();
+              flt.type = 'bandpass';
+              flt.frequency.setValueAtTime(850, t);
+              flt.frequency.linearRampToValueAtTime(1650, t + 0.35);
+              flt.frequency.linearRampToValueAtTime(680, t + 0.9);
+              flt.Q.value = 1.3;
+              const g = c.createGain();
+              g.gain.setValueAtTime(0.01, t);
+              g.gain.linearRampToValueAtTime(0.15, t + 0.14);
+              g.gain.exponentialRampToValueAtTime(0.001, t + 0.92);
+              src.connect(flt);
+              flt.connect(g);
+              g.connect(c.destination);
+              src.start(t);
+            }
+          },
+
+          leverAndTrainWhistle() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            // Heavy iron clunk
+            const o = c.createOscillator();
+            const g = c.createGain();
+            o.type = 'sawtooth';
+            o.frequency.setValueAtTime(170, t);
+            o.frequency.exponentialRampToValueAtTime(48, t + 0.18);
+            const flt = c.createBiquadFilter();
+            flt.type = 'lowpass';
+            flt.frequency.value = 460;
+            g.gain.setValueAtTime(0.18, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+            o.connect(flt);
+            flt.connect(g);
+            g.connect(c.destination);
+            o.start(t);
+            o.stop(t + 0.24);
+
+            // Warm dual-tone steam train whistle
+            [440, 554.37, 659.25].forEach((freq, i) => {
+              const w = c.createOscillator();
+              const wg = c.createGain();
+              w.type = 'triangle';
+              w.frequency.setValueAtTime(freq, t + 0.18);
+              wg.gain.setValueAtTime(0.001, t + 0.18);
+              wg.gain.linearRampToValueAtTime(i === 0 ? 0.09 : 0.055, t + 0.32);
+              wg.gain.setValueAtTime(i === 0 ? 0.08 : 0.05, t + 1.0);
+              wg.gain.exponentialRampToValueAtTime(0.001, t + 1.45);
+              w.connect(wg);
+              wg.connect(c.destination);
+              w.start(t + 0.18);
+              w.stop(t + 1.5);
+            });
+
+            // Steam hiss
+            const nb = noiseBuf(1.1);
+            if (nb) {
+              const src = c.createBufferSource();
+              src.buffer = nb;
+              const hf = c.createBiquadFilter();
+              hf.type = 'highpass';
+              hf.frequency.value = 2400;
+              const sg = c.createGain();
+              sg.gain.setValueAtTime(0.001, t + 0.16);
+              sg.gain.linearRampToValueAtTime(0.09, t + 0.3);
+              sg.gain.exponentialRampToValueAtTime(0.001, t + 1.25);
+              src.connect(hf);
+              hf.connect(sg);
+              sg.connect(c.destination);
+              src.start(t + 0.16);
+            }
+          },
+
+          seagullCall() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            const o = c.createOscillator();
+            const g = c.createGain();
+            o.type = 'sine';
+            o.frequency.setValueAtTime(1400, t + 0.25);
+            o.frequency.linearRampToValueAtTime(1880, t + 0.38);
+            o.frequency.exponentialRampToValueAtTime(960, t + 0.72);
+            g.gain.setValueAtTime(0.001, t + 0.25);
+            g.gain.linearRampToValueAtTime(0.06, t + 0.36);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.75);
+            o.connect(g);
+            g.connect(c.destination);
+            o.start(t + 0.25);
+            o.stop(t + 0.78);
+          },
+
+          mistHiss() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            // Metallic valve squeak
+            const o = c.createOscillator();
+            const og = c.createGain();
+            o.type = 'triangle';
+            o.frequency.setValueAtTime(520, t);
+            o.frequency.linearRampToValueAtTime(740, t + 0.14);
+            og.gain.setValueAtTime(0.07, t);
+            og.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+            o.connect(og);
+            og.connect(c.destination);
+            o.start(t);
+            o.stop(t + 0.18);
+
+            // Hissing fine mist spray
+            const nb = noiseBuf(1.3);
+            if (nb) {
+              const src = c.createBufferSource();
+              src.buffer = nb;
+              const flt = c.createBiquadFilter();
+              flt.type = 'highpass';
+              flt.frequency.value = 3200;
+              const g = c.createGain();
+              g.gain.setValueAtTime(0.001, t + 0.1);
+              g.gain.linearRampToValueAtTime(0.11, t + 0.28);
+              g.gain.exponentialRampToValueAtTime(0.001, t + 1.35);
+              src.connect(flt);
+              flt.connect(g);
+              g.connect(c.destination);
+              src.start(t + 0.1);
+            }
+          },
+
+          koiSplash() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            const nb = noiseBuf(0.9);
+            if (nb) {
+              const src = c.createBufferSource();
+              src.buffer = nb;
+              const flt = c.createBiquadFilter();
+              flt.type = 'bandpass';
+              flt.frequency.setValueAtTime(720, t);
+              flt.frequency.exponentialRampToValueAtTime(1650, t + 0.25);
+              flt.frequency.exponentialRampToValueAtTime(520, t + 0.85);
+              flt.Q.value = 1.6;
+              const g = c.createGain();
+              g.gain.setValueAtTime(0.01, t);
+              g.gain.linearRampToValueAtTime(0.15, t + 0.12);
+              g.gain.exponentialRampToValueAtTime(0.001, t + 0.88);
+              src.connect(flt);
+              flt.connect(g);
+              g.connect(c.destination);
+              src.start(t);
+            }
+            // Bubbling water plops
+            [0.15, 0.34, 0.52].forEach((off, i) => {
+              const o = c.createOscillator();
+              const g = c.createGain();
+              o.type = 'sine';
+              o.frequency.setValueAtTime(340 + i * 95, t + off);
+              o.frequency.exponentialRampToValueAtTime(760 + i * 110, t + off + 0.08);
+              g.gain.setValueAtTime(0.075, t + off);
+              g.gain.exponentialRampToValueAtTime(0.001, t + off + 0.09);
+              o.connect(g);
+              g.connect(c.destination);
+              o.start(t + off);
+              o.stop(t + off + 0.1);
+            });
+          },
+
+          finchTrill() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            [
+              { st: 0.08, f1: 2400, f2: 3350, d: 0.1 },
+              { st: 0.21, f1: 3100, f2: 2600, d: 0.11 },
+              { st: 0.35, f1: 2700, f2: 3650, d: 0.12 },
+              { st: 0.5, f1: 3400, f2: 2850, d: 0.15 }
+            ].forEach(n => {
+              const o = c.createOscillator();
+              const g = c.createGain();
+              o.type = 'sine';
+              o.frequency.setValueAtTime(n.f1, t + n.st);
+              o.frequency.exponentialRampToValueAtTime(n.f2, t + n.st + n.d);
+              g.gain.setValueAtTime(0.001, t + n.st);
+              g.gain.linearRampToValueAtTime(0.085, t + n.st + 0.025);
+              g.gain.exponentialRampToValueAtTime(0.001, t + n.st + n.d);
+              o.connect(g);
+              g.connect(c.destination);
+              o.start(t + n.st);
+              o.stop(t + n.st + n.d + 0.02);
+            });
+          },
+
+          waterPour() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            const nb = noiseBuf(1.1);
+            if (nb) {
+              const src = c.createBufferSource();
+              src.buffer = nb;
+              const flt = c.createBiquadFilter();
+              flt.type = 'bandpass';
+              flt.frequency.setValueAtTime(980, t);
+              flt.frequency.linearRampToValueAtTime(1420, t + 0.55);
+              flt.frequency.linearRampToValueAtTime(860, t + 1.05);
+              flt.Q.value = 1.9;
+              const g = c.createGain();
+              g.gain.setValueAtTime(0.01, t);
+              g.gain.linearRampToValueAtTime(0.13, t + 0.18);
+              g.gain.exponentialRampToValueAtTime(0.001, t + 1.08);
+              src.connect(flt);
+              flt.connect(g);
+              g.connect(c.destination);
+              src.start(t);
+            }
+          },
+
+          gearCreak() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            for (let i = 0; i < 6; i++) {
+              const st = t + i * 0.12;
+              const o = c.createOscillator();
+              const flt = c.createBiquadFilter();
+              const g = c.createGain();
+              o.type = 'sawtooth';
+              o.frequency.setValueAtTime(160 + (i % 2) * 35, st);
+              o.frequency.linearRampToValueAtTime(110, st + 0.09);
+              flt.type = 'bandpass';
+              flt.frequency.value = 480;
+              g.gain.setValueAtTime(0.07, st);
+              g.gain.exponentialRampToValueAtTime(0.001, st + 0.1);
+              o.connect(flt);
+              flt.connect(g);
+              g.connect(c.destination);
+              o.start(st);
+              o.stop(st + 0.11);
+            }
+          },
+
+          glassTapClock() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            // Crisp glass tap
+            const tap = c.createOscillator();
+            const tg = c.createGain();
+            tap.type = 'sine';
+            tap.frequency.setValueAtTime(2650, t);
+            tap.frequency.exponentialRampToValueAtTime(1450, t + 0.045);
+            tg.gain.setValueAtTime(0.11, t);
+            tg.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+            tap.connect(tg);
+            tg.connect(c.destination);
+            tap.start(t);
+            tap.stop(t + 0.06);
+
+            // Brass clockwork ticks & gentle chime
+            for (let i = 0; i < 5; i++) {
+              const st = t + 0.12 + i * 0.11;
+              const o = c.createOscillator();
+              const g = c.createGain();
+              o.type = 'triangle';
+              o.frequency.setValueAtTime(i % 2 === 0 ? 1180 : 940, st);
+              g.gain.setValueAtTime(0.055, st);
+              g.gain.exponentialRampToValueAtTime(0.001, st + 0.03);
+              o.connect(g);
+              g.connect(c.destination);
+              o.start(st);
+              o.stop(st + 0.035);
+            }
+          },
+
+          wheelbarrowCreak() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            const o = c.createOscillator();
+            const flt = c.createBiquadFilter();
+            const g = c.createGain();
+            o.type = 'sawtooth';
+            o.frequency.setValueAtTime(185, t);
+            o.frequency.linearRampToValueAtTime(230, t + 0.35);
+            o.frequency.linearRampToValueAtTime(145, t + 0.72);
+            flt.type = 'lowpass';
+            flt.frequency.value = 420;
+            g.gain.setValueAtTime(0.06, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.75);
+            o.connect(flt);
+            flt.connect(g);
+            g.connect(c.destination);
+            o.start(t);
+            o.stop(t + 0.78);
+
+            // Rustling leaves
+            const nb = noiseBuf(0.65);
+            if (nb) {
+              const src = c.createBufferSource();
+              src.buffer = nb;
+              const hf = c.createBiquadFilter();
+              hf.type = 'bandpass';
+              hf.frequency.value = 2400;
+              const ng = c.createGain();
+              ng.gain.setValueAtTime(0.05, t + 0.08);
+              ng.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+              src.connect(hf);
+              hf.connect(ng);
+              ng.connect(c.destination);
+              src.start(t + 0.08);
+            }
+          },
+
+          clochePopShimmer() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            // Soft vacuum pop
+            const pop = c.createOscillator();
+            const pg = c.createGain();
+            pop.type = 'sine';
+            pop.frequency.setValueAtTime(260, t);
+            pop.frequency.exponentialRampToValueAtTime(640, t + 0.065);
+            pg.gain.setValueAtTime(0.11, t);
+            pg.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+            pop.connect(pg);
+            pg.connect(c.destination);
+            pop.start(t);
+            pop.stop(t + 0.09);
+
+            // Warm resonant shimmer chord
+            [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+              const o = c.createOscillator();
+              const g = c.createGain();
+              o.type = 'sine';
+              o.frequency.setValueAtTime(freq, t + 0.08 + i * 0.06);
+              g.gain.setValueAtTime(0.001, t + 0.08 + i * 0.06);
+              g.gain.linearRampToValueAtTime(0.055, t + 0.16 + i * 0.06);
+              g.gain.exponentialRampToValueAtTime(0.0008, t + 1.45 + i * 0.08);
+              o.connect(g);
+              g.connect(c.destination);
+              o.start(t + 0.08 + i * 0.06);
+              o.stop(t + 1.6);
+            });
+          },
+
+          gramophoneWaltz() {
+            const c = ensure();
+            if (!c) return;
+            const t = c.currentTime;
+            // Winding clicks
+            for (let i = 0; i < 4; i++) {
+              const st = t + i * 0.075;
+              const o = c.createOscillator();
+              const g = c.createGain();
+              o.type = 'square';
+              o.frequency.setValueAtTime(780 + i * 60, st);
+              g.gain.setValueAtTime(0.045, st);
+              g.gain.exponentialRampToValueAtTime(0.001, st + 0.025);
+              o.connect(g);
+              g.connect(c.destination);
+              o.start(st);
+              o.stop(st + 0.03);
+            }
+            // Warm acoustic waltz melody (3/4 feel)
+            const melody = [
+              { f: 392.0, s: 0.36, d: 0.28 },
+              { f: 493.88, s: 0.64, d: 0.24 },
+              { f: 587.33, s: 0.88, d: 0.24 },
+              { f: 659.25, s: 1.12, d: 0.42 },
+              { f: 587.33, s: 1.54, d: 0.24 },
+              { f: 493.88, s: 1.78, d: 0.26 },
+              { f: 523.25, s: 2.04, d: 0.56 }
+            ];
+            melody.forEach(n => {
+              const o = c.createOscillator();
+              const flt = c.createBiquadFilter();
+              const g = c.createGain();
+              o.type = 'triangle';
+              o.frequency.setValueAtTime(n.f, t + n.s);
+              flt.type = 'bandpass';
+              flt.frequency.value = 1100;
+              flt.Q.value = 0.8;
+              g.gain.setValueAtTime(0.001, t + n.s);
+              g.gain.linearRampToValueAtTime(0.11, t + n.s + 0.03);
+              g.gain.exponentialRampToValueAtTime(0.001, t + n.s + n.d);
+              o.connect(flt);
+              flt.connect(g);
+              g.connect(c.destination);
+              o.start(t + n.s);
+              o.stop(t + n.s + n.d + 0.04);
+            });
+          }
+        };
+      })();
+
+      // =========================================================================
+      // 3. GLOBAL GAME STATE & AMBIENT LIFE
+      // =========================================================================
+      let currentScene = 0; // 0 = Railway Station (1-10), 1 = Botanical Conservatory (11-20)
+      let transitionAlpha = 0;
+      let transitionTarget = null;
+      let hoveredObjId = null;
+      let globalTime = 0;
+
+      const dustMotes = Array.from({ length: 48 }, () => ({
+        x: Math.random() * VW,
+        y: 60 + Math.random() * 760,
+        r: 1.6 + Math.random() * 2.8,
+        vx: 6 + Math.random() * 12,
+        vy: -2 - Math.random() * 6,
+        phase: Math.random() * Math.PI * 2
+      }));
+
+      const steamPuffs = Array.from({ length: 16 }, (_, i) => ({
+        x: 1520 + Math.random() * 50,
+        y: 360 - i * 22,
+        r: 22 + i * 5,
+        alpha: Math.max(0, 0.38 - i * 0.024),
+        vx: -18 - Math.random() * 12,
+        vy: -32 - Math.random() * 18
+      }));
+
+      // =========================================================================
+      // 4. TWO STAGGERED DEPTH LAYERS OF LARGE CLOSE-UP OBJECTS
+      //    Midground y ≈ 645–665 | Foreground y ≈ 835–865 (in 1600x900)
+      // =========================================================================
+      const stationObjects = [
+        // --- MIDGROUND ROW (5 objects) ---
+        {
+          id: 1, num: '1', layer: 'mid', x: 135, y: 655, hitW: 150, hitH: 420, hitOffY: -200,
+          anchorX: 215, anchorY: 690, faceDir: -1, pose: 'pull',
+          state: { on: false, chainPull: 0, glow: 0, moths: [{ a: 0, r: 34 }, { a: 2.1, r: 44 }, { a: 4.3, r: 28 }] }
+        },
+        {
+          id: 3, num: '3', layer: 'mid', x: 445, y: 645, hitW: 150, hitH: 310, hitOffY: -170,
+          anchorX: 445, anchorY: 685, faceDir: -1, pose: 'pull',
+          state: { angle: 0, angVel: 0, ripples: [] }
+        },
+        {
+          id: 5, num: '5', layer: 'mid', x: 760, y: 655, hitW: 165, hitH: 265, hitOffY: -130,
+          anchorX: 760, anchorY: 695, faceDir: -1, pose: 'crank',
+          state: { crankAngle: 0, ticketProgress: 0, ticketActive: false }
+        },
+        {
+          id: 8, num: '8', layer: 'mid', x: 1090, y: 648, hitW: 235, hitH: 260, hitOffY: -145,
+          anchorX: 1090, anchorY: 690, faceDir: 1, pose: 'press',
+          state: { flipTimer: 0, routeSet: 0 }
+        },
+        {
+          id: 10, num: '10', layer: 'mid', x: 1410, y: 660, hitW: 160, hitH: 270, hitOffY: -130,
+          anchorX: 1345, anchorY: 695, faceDir: 1, pose: 'heavyPull',
+          state: { pulled: false, leverPos: 0, semaphoreAngle: 0, steamBlast: 0 }
+        },
+
+        // --- FOREGROUND ROW (5 objects) ---
+        {
+          id: 2, num: '2', layer: 'fore', x: 285, y: 845, hitW: 255, hitH: 185, hitOffY: -85,
+          anchorX: 285, anchorY: 855, faceDir: 1, pose: 'sit',
+          state: { occupied: false, chimeAlpha: 0 }
+        },
+        {
+          id: 4, num: '4', layer: 'fore', x: 605, y: 860, hitW: 215, hitH: 195, hitOffY: -90,
+          anchorX: 505, anchorY: 865, faceDir: 1, pose: 'push',
+          state: { offsetX: 0, targetOffset: 0, wheelAngle: 0, dir: 1 }
+        },
+        {
+          id: 6, num: '6', layer: 'fore', x: 920, y: 850, hitW: 145, hitH: 235, hitOffY: -115,
+          anchorX: 845, anchorY: 860, faceDir: 1, pose: 'press',
+          state: { flapOpen: 0, flagUp: 0, letterDrop: 0, sparkle: 0 }
+        },
+        {
+          id: 7, num: '7', layer: 'fore', x: 1215, y: 860, hitW: 195, hitH: 165, hitOffY: -75,
+          anchorX: 1120, anchorY: 865, faceDir: 1, pose: 'crouch',
+          state: { lidOpen: 0, birdStage: 0, birdY: 0, wingPhase: 0 }
+        },
+        {
+          id: 9, num: '9', layer: 'fore', x: 1475, y: 855, hitW: 185, hitH: 225, hitOffY: -105,
+          anchorX: 1390, anchorY: 865, faceDir: 1, pose: 'pull',
+          state: { pumpAngle: 0, waterTimer: 0, droplets: [], ripples: [] }
+        }
+      ];
+
+      const conservatoryObjects = [
+        // --- MIDGROUND ROW (5 objects) ---
+        {
+          id: 11, num: '11', layer: 'mid', x: 145, y: 655, hitW: 175, hitH: 320, hitOffY: -165,
+          anchorX: 215, anchorY: 690, faceDir: -1, pose: 'crank',
+          state: { valveAngle: 0, mistTimer: 0, drops: [] }
+        },
+        {
+          id: 13, num: '13', layer: 'mid', x: 460, y: 662, hitW: 255, hitH: 215, hitOffY: -95,
+          anchorX: 350, anchorY: 695, faceDir: 1, pose: 'press',
+          state: { surge: 0, koiTimer: 0, ripples: [] }
+        },
+        {
+          id: 15, num: '15', layer: 'mid', x: 785, y: 658, hitW: 235, hitH: 245, hitOffY: -120,
+          anchorX: 705, anchorY: 695, faceDir: 1, pose: 'press',
+          state: { pourTimer: 0, bloom: 0 }
+        },
+        {
+          id: 17, num: '17', layer: 'mid', x: 1105, y: 655, hitW: 155, hitH: 270, hitOffY: -135,
+          anchorX: 1035, anchorY: 692, faceDir: 1, pose: 'press',
+          state: { n1: -0.4, n1Vel: 0, n2: 0.3, n2Vel: 0, glint: 0 }
+        },
+        {
+          id: 20, num: '20', layer: 'mid', x: 1420, y: 658, hitW: 195, hitH: 265, hitOffY: -135,
+          anchorX: 1340, anchorY: 695, faceDir: 1, pose: 'crank',
+          state: { playTimer: 0, crankAngle: 0, discAngle: 0, waves: [] }
+        },
+
+        // --- FOREGROUND ROW (5 objects) ---
+        {
+          id: 12, num: '12', layer: 'fore', x: 285, y: 848, hitW: 255, hitH: 185, hitOffY: -85,
+          anchorX: 285, anchorY: 858, faceDir: 1, pose: 'sit',
+          state: { occupied: false, chimeAlpha: 0, bflyProg: 0, bflyActive: false }
+        },
+        {
+          id: 14, num: '14', layer: 'fore', x: 605, y: 855, hitW: 165, hitH: 285, hitOffY: -145,
+          anchorX: 530, anchorY: 862, faceDir: 1, pose: 'pull',
+          state: { swing: 0, swingVel: 0, birdTimer: 0, bobPhase: 0 }
+        },
+        {
+          id: 16, num: '16', layer: 'fore', x: 925, y: 855, hitW: 185, hitH: 250, hitOffY: -125,
+          anchorX: 845, anchorY: 862, faceDir: 1, pose: 'crank',
+          state: { open: false, openPos: 0, wheelAngle: 0 }
+        },
+        {
+          id: 18, num: '18', layer: 'fore', x: 1220, y: 860, hitW: 235, hitH: 175, hitOffY: -80,
+          anchorX: 1110, anchorY: 865, faceDir: 1, pose: 'push',
+          state: { offsetX: 0, targetOffset: 0, wheelAngle: 0, dir: 1 }
+        },
+        {
+          id: 19, num: '19', layer: 'fore', x: 1480, y: 855, hitW: 175, hitH: 255, hitOffY: -125,
+          anchorX: 1395, anchorY: 862, faceDir: 1, pose: 'pull',
+          state: { lifted: false, liftPos: 0, pollen: [] }
+        }
+      ];
+
+      function getSceneObjects() {
+        return currentScene === 0 ? stationObjects : conservatoryObjects;
+      }
+
+      // =========================================================================
+      // 5. LARGE, DEPTH-SCALED ARTICULATED HUMAN EXPLORER CHARACTER
+      // =========================================================================
+      const character = {
+        x: 520,
+        y: 775,
+        targetX: 520,
+        targetY: 775,
+        facing: 1,
+        walkPhase: 0,
+        lastStepIdx: 0,
+        speed: 350,
+        mode: 'idle', // 'idle', 'walk', 'interact', 'sit'
+        pose: 'idle',
+        poseTimer: 0,
+        poseDuration: 0.9,
+        pendingObj: null,
+        activeObj: null,
+        blinkTimer: 2.5,
+        isBlinking: false
+      };
+
+      function clearSitStates() {
+        stationObjects.find(o => o.id === 2).state.occupied = false;
+        conservatoryObjects.find(o => o.id === 12).state.occupied = false;
+      }
+
+      function commandWalkToPoint(wx, wy) {
+        clearSitStates();
+        character.pendingObj = null;
+        character.activeObj = null;
+        character.targetX = Math.max(85, Math.min(1515, wx));
+        character.targetY = Math.max(665, Math.min(875, wy));
+        character.mode = 'walk';
+        character.pose = 'walk';
+      }
+
+      function commandInteract(obj) {
+        clearSitStates();
+        character.pendingObj = obj;
+        character.activeObj = null;
+        let ax = obj.anchorX;
+        let ay = obj.anchorY;
+        if (obj.id === 4 || obj.id === 18) {
+          ax = obj.x + obj.state.offsetX - 105;
+        }
+        character.targetX = ax;
+        character.targetY = ay;
+        character.mode = 'walk';
+        character.pose = 'walk';
+      }
+
+      function triggerObjectInteraction(obj) {
+        character.activeObj = obj;
+        character.facing = obj.faceDir;
+        character.pose = obj.pose;
+        character.poseTimer = 0;
+
+        if (obj.pose === 'sit') {
+          character.mode = 'sit';
+          obj.state.occupied = true;
+          obj.state.chimeAlpha = 1;
+          if (obj.id === 12) {
+            obj.state.bflyActive = true;
+            obj.state.bflyProg = 0;
+          }
+          Sound.benchCreak(obj.id === 12);
+          return;
+        }
+
+        character.mode = 'interact';
+        character.poseDuration = 0.9;
+
+        switch (obj.id) {
+          case 1:
+            obj.state.on = !obj.state.on;
+            obj.state.chainPull = 1;
+            Sound.lampSwitch(obj.state.on);
+            break;
+          case 3:
+            obj.state.angVel = (Math.random() > 0.5 ? 1 : -1) * 5.6;
+            obj.state.ripples.push({ r: 22, alpha: 0.95 });
+            Sound.bronzeBell(false);
+            break;
+          case 4:
+            obj.state.dir *= -1;
+            obj.state.targetOffset = obj.state.dir > 0 ? 75 : -45;
+            character.poseDuration = 0.95;
+            Sound.trolleyRoll();
+            break;
+          case 5:
+            obj.state.ticketActive = true;
+            obj.state.ticketProgress = 0;
+            Sound.ticketMachine();
+            break;
+          case 6:
+            obj.state.flapOpen = 1;
+            obj.state.flagUp = 1;
+            obj.state.letterDrop = 1;
+            obj.state.sparkle = 1;
+            Sound.postboxClank();
+            break;
+          case 7:
+            obj.state.lidOpen = 1;
+            obj.state.birdStage = 1;
+            obj.state.birdY = 0;
+            character.poseDuration = 1.05;
+            Sound.songbirdChirp();
+            break;
+          case 8:
+            obj.state.flipTimer = 1.0;
+            obj.state.routeSet = (obj.state.routeSet + 1) % 3;
+            Sound.splitFlapClack();
+            break;
+          case 9:
+            obj.state.pumpAngle = 1;
+            obj.state.waterTimer = 1.25;
+            obj.state.ripples.push({ r: 10, alpha: 0.9 });
+            Sound.waterSplash();
+            break;
+          case 10:
+            obj.state.pulled = !obj.state.pulled;
+            obj.state.steamBlast = 1.0;
+            character.poseDuration = 1.0;
+            Sound.leverAndTrainWhistle();
+            break;
+          case 11:
+            obj.state.mistTimer = 2.4;
+            Sound.mistHiss();
+            break;
+          case 13:
+            obj.state.surge = 1.0;
+            obj.state.koiTimer = 2.6;
+            obj.state.ripples.push({ r: 16, alpha: 0.95 });
+            Sound.koiSplash();
+            break;
+          case 14:
+            obj.state.swingVel = (Math.random() > 0.5 ? 1 : -1) * 4.5;
+            obj.state.birdTimer = 3.2;
+            Sound.finchTrill();
+            break;
+          case 15:
+            obj.state.pourTimer = 1.35;
+            character.poseDuration = 1.15;
+            Sound.waterPour();
+            break;
+          case 16:
+            obj.state.open = !obj.state.open;
+            character.poseDuration = 1.05;
+            Sound.gearCreak();
+            break;
+          case 17:
+            obj.state.n1Vel = 14 + Math.random() * 5;
+            obj.state.n2Vel = -12 - Math.random() * 5;
+            obj.state.glint = 1.0;
+            Sound.glassTapClock();
+            break;
+          case 18:
+            obj.state.dir *= -1;
+            obj.state.targetOffset = obj.state.dir > 0 ? 72 : -48;
+            character.poseDuration = 0.95;
+            Sound.wheelbarrowCreak();
+            break;
+          case 19:
+            obj.state.lifted = !obj.state.lifted;
+            if (obj.state.lifted) {
+              for (let i = 0; i < 16; i++) {
+                obj.state.pollen.push({
+                  x: (Math.random() - 0.5) * 44,
+                  y: -145 - Math.random() * 20,
+                  vx: (Math.random() - 0.5) * 24,
+                  vy: -38 - Math.random() * 34,
+                  r: 2.5 + Math.random() * 3.5,
+                  alpha: 0.95
+                });
+              }
+            }
+            Sound.clochePopShimmer();
+            break;
+          case 20:
+            obj.state.playTimer = 3.0;
+            obj.state.waves.push({ r: 18, x: 0, alpha: 0.95 });
+            character.poseDuration = 1.05;
+            Sound.gramophoneWaltz();
+            break;
+        }
+      }
+
+      function updateCharacter(dt) {
+        // Natural eye blinking
+        character.blinkTimer -= dt;
+        if (character.blinkTimer <= 0) {
+          character.isBlinking = !character.isBlinking;
+          character.blinkTimer = character.isBlinking ? 0.14 : 2.2 + Math.random() * 2.8;
+        }
+
+        if (character.mode === 'walk') {
+          const dx = character.targetX - character.x;
+          const dy = character.targetY - character.y;
+          const dist = Math.hypot(dx, dy);
+
+          if (dist < 10) {
+            character.x = character.targetX;
+            character.y = character.targetY;
+            if (character.pendingObj) {
+              const obj = character.pendingObj;
+              character.pendingObj = null;
+              triggerObjectInteraction(obj);
+            } else {
+              character.mode = 'idle';
+              character.pose = 'idle';
+            }
+          } else {
+            const step = Math.min(dist, character.speed * dt);
+            character.x += (dx / dist) * step;
+            character.y += (dy / dist) * step;
+            if (Math.abs(dx) > 4) character.facing = dx > 0 ? 1 : -1;
+
+            character.walkPhase += dt * 10.2;
+            const sIdx = Math.floor(character.walkPhase / Math.PI);
+            if (sIdx !== character.lastStepIdx) {
+              character.lastStepIdx = sIdx;
+              Sound.footstep(currentScene === 1);
+            }
+          }
+        } else if (character.mode === 'interact') {
+          character.poseTimer += dt;
+          if (character.activeObj && (character.activeObj.id === 4 || character.activeObj.id === 18)) {
+            const tx = character.activeObj.x + character.activeObj.state.offsetX - 105;
+            character.x += (tx - character.x) * Math.min(1, dt * 7);
+          }
+          if (character.poseTimer >= character.poseDuration) {
+            character.mode = 'idle';
+            character.pose = 'idle';
+            character.activeObj = null;
+          }
+        } else if (character.mode === 'sit') {
+          character.poseTimer += dt;
+        }
+      }
+
+      // =========================================================================
+      // 6. UPDATE ALL SCENE OBJECTS & AMBIENT EFFECTS
+      // =========================================================================
+      function updateWorld(dt) {
+        globalTime += dt;
+
+        if (transitionTarget !== null) {
+          transitionAlpha += dt * 3.4;
+          if (transitionAlpha >= 1) {
+            currentScene = transitionTarget;
+            transitionTarget = null;
+            clearSitStates();
+            character.mode = 'idle';
+            character.pose = 'idle';
+            character.pendingObj = null;
+            character.activeObj = null;
+            character.x = 520;
+            character.y = 775;
+            character.targetX = 520;
+            character.targetY = 775;
+          }
+        } else if (transitionAlpha > 0) {
+          transitionAlpha = Math.max(0, transitionAlpha - dt * 3.0);
+        }
+
+        updateCharacter(dt);
+
+        // Dust motes
+        for (const m of dustMotes) {
+          m.x += m.vx * dt;
+          m.y += (m.vy + Math.sin(globalTime * 1.4 + m.phase) * 4) * dt;
+          if (m.x > VW + 20) m.x = -20;
+          if (m.y < 30) m.y = 850;
+        }
+
+        // Locomotive steam puffs
+        if (currentScene === 0) {
+          const blast = stationObjects.find(o => o.id === 10).state.steamBlast;
+          for (const p of steamPuffs) {
+            p.x += (p.vx - blast * 45) * dt;
+            p.y += (p.vy - blast * 35) * dt;
+            p.r += (16 + blast * 24) * dt;
+            p.alpha -= 0.1 * dt;
+            if (p.alpha <= 0) {
+              p.x = 1525 + Math.random() * 45;
+              p.y = 370;
+              p.r = 18 + Math.random() * 10;
+              p.alpha = 0.36 + blast * 0.35;
+            }
+          }
+        }
+
+        // Station objects update
+        const o1 = stationObjects.find(o => o.id === 1).state;
+        o1.chainPull = Math.max(0, o1.chainPull - dt * 3.5);
+        o1.glow += ((o1.on ? 1 : 0) - o1.glow) * Math.min(1, dt * 6);
+
+        const o2 = stationObjects.find(o => o.id === 2).state;
+        o2.chimeAlpha = Math.max(0, o2.chimeAlpha - dt * 0.8);
+
+        const o3 = stationObjects.find(o => o.id === 3).state;
+        o3.angVel += -o3.angle * 18 * dt;
+        o3.angVel *= Math.pow(0.28, dt);
+        o3.angle += o3.angVel * dt;
+        o3.ripples.forEach(r => { r.r += 110 * dt; r.alpha -= 0.75 * dt; });
+        o3.ripples = o3.ripples.filter(r => r.alpha > 0);
+
+        const o4 = stationObjects.find(o => o.id === 4).state;
+        const d4 = o4.targetOffset - o4.offsetX;
+        o4.offsetX += d4 * Math.min(1, dt * 4.5);
+        o4.wheelAngle += d4 * dt * 0.25;
+
+        const o5 = stationObjects.find(o => o.id === 5).state;
+        if (o5.ticketActive) {
+          o5.crankAngle += dt * 11;
+          o5.ticketProgress += dt * 0.82;
+          if (o5.ticketProgress >= 1.4) o5.ticketActive = false;
+        }
+
+        const o6 = stationObjects.find(o => o.id === 6).state;
+        o6.flapOpen = Math.max(0, o6.flapOpen - dt * 2.2);
+        o6.letterDrop = Math.max(0, o6.letterDrop - dt * 2.4);
+        o6.sparkle = Math.max(0, o6.sparkle - dt * 1.4);
+        if (o6.flagUp > 0 && o6.sparkle <= 0.1) o6.flagUp = Math.max(0, o6.flagUp - dt * 0.9);
+
+        const o7 = stationObjects.find(o => o.id === 7).state;
+        if (o7.birdStage === 1) {
+          o7.lidOpen = Math.min(1, o7.lidOpen + dt * 4.5);
+          o7.birdY = Math.min(1, o7.birdY + dt * 2.1);
+          o7.wingPhase += dt * 26;
+          if (o7.birdY >= 1) o7.birdStage = 2;
+        } else if (o7.birdStage === 2) {
+          o7.wingPhase += dt * 6;
+          if (character.mode !== 'interact') o7.lidOpen = Math.max(0.5, o7.lidOpen - dt * 1.2);
+        }
+
+        const o8 = stationObjects.find(o => o.id === 8).state;
+        if (o8.flipTimer > 0) o8.flipTimer = Math.max(0, o8.flipTimer - dt * 1.05);
+
+        const o9 = stationObjects.find(o => o.id === 9).state;
+        o9.pumpAngle = Math.max(0, o9.pumpAngle - dt * 2.2);
+        if (o9.waterTimer > 0) {
+          o9.waterTimer = Math.max(0, o9.waterTimer - dt);
+          if (Math.random() < dt * 7) o9.ripples.push({ r: 6, alpha: 0.85 });
+        }
+        o9.ripples.forEach(r => { r.r += 55 * dt; r.alpha -= 0.95 * dt; });
+        o9.ripples = o9.ripples.filter(r => r.alpha > 0);
+
+        const o10 = stationObjects.find(o => o.id === 10).state;
+        const t10 = o10.pulled ? 1 : 0;
+        o10.leverPos += (t10 - o10.leverPos) * Math.min(1, dt * 6);
+        o10.semaphoreAngle += (t10 - o10.semaphoreAngle) * Math.min(1, dt * 4.5);
+        o10.steamBlast = Math.max(0, o10.steamBlast - dt * 0.7);
+
+        // Conservatory objects update (11-20)
+        const c11 = conservatoryObjects.find(o => o.id === 11).state;
+        if (c11.mistTimer > 0) {
+          c11.mistTimer = Math.max(0, c11.mistTimer - dt);
+          c11.valveAngle += dt * 7;
+          if (Math.random() < dt * 28) {
+            c11.drops.push({
+              x: (Math.random() - 0.5) * 110,
+              y: -315,
+              vx: (Math.random() - 0.5) * 45,
+              vy: 90 + Math.random() * 75,
+              alpha: 0.85
+            });
+          }
+        }
+        c11.drops.forEach(d => { d.x += d.vx * dt; d.y += d.vy * dt; d.alpha -= dt * 0.75; });
+        c11.drops = c11.drops.filter(d => d.alpha > 0);
+
+        const c12 = conservatoryObjects.find(o => o.id === 12).state;
+        c12.chimeAlpha = Math.max(0, c12.chimeAlpha - dt * 0.8);
+        if (c12.bflyActive) {
+          c12.bflyProg += dt * 0.35;
+          if (c12.bflyProg >= 1) c12.bflyActive = false;
+        }
+
+        const c13 = conservatoryObjects.find(o => o.id === 13).state;
+        c13.surge = Math.max(0, c13.surge - dt * 0.45);
+        if (c13.koiTimer > 0) {
+          c13.koiTimer = Math.max(0, c13.koiTimer - dt);
+          if (Math.random() < dt * 4) c13.ripples.push({ r: 12, alpha: 0.85 });
+        }
+        c13.ripples.forEach(r => { r.r += 58 * dt; r.alpha -= 0.72 * dt; });
+        c13.ripples = c13.ripples.filter(r => r.alpha > 0);
+
+        const c14 = conservatoryObjects.find(o => o.id === 14).state;
+        c14.swingVel += -c14.swing * 15 * dt;
+        c14.swingVel *= Math.pow(0.32, dt);
+        c14.swing += c14.swingVel * dt;
+        if (c14.birdTimer > 0) {
+          c14.birdTimer = Math.max(0, c14.birdTimer - dt);
+          c14.bobPhase += dt * 10;
+        }
+
+        const c15 = conservatoryObjects.find(o => o.id === 15).state;
+        if (c15.pourTimer > 0) {
+          c15.pourTimer = Math.max(0, c15.pourTimer - dt);
+          c15.bloom = Math.min(1, c15.bloom + dt * 0.95);
+        }
+
+        const c16 = conservatoryObjects.find(o => o.id === 16).state;
+        const d16 = (c16.open ? 1 : 0) - c16.openPos;
+        c16.openPos += d16 * Math.min(1, dt * 3.5);
+        c16.wheelAngle += d16 * dt * 16;
+
+        const c17 = conservatoryObjects.find(o => o.id === 17).state;
+        c17.n1Vel += (-0.4 - c17.n1) * 18 * dt;
+        c17.n1Vel *= Math.pow(0.24, dt);
+        c17.n1 += c17.n1Vel * dt;
+        c17.n2Vel += (0.3 - c17.n2) * 16 * dt;
+        c17.n2Vel *= Math.pow(0.24, dt);
+        c17.n2 += c17.n2Vel * dt;
+        c17.glint = Math.max(0, c17.glint - dt * 1.4);
+
+        const c18 = conservatoryObjects.find(o => o.id === 18).state;
+        const d18 = c18.targetOffset - c18.offsetX;
+        c18.offsetX += d18 * Math.min(1, dt * 4.5);
+        c18.wheelAngle += d18 * dt * 0.25;
+
+        const c19 = conservatoryObjects.find(o => o.id === 19).state;
+        c19.liftPos += ((c19.lifted ? 1 : 0) - c19.liftPos) * Math.min(1, dt * 5.2);
+        c19.pollen.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.alpha -= dt * 0.52; });
+        c19.pollen = c19.pollen.filter(p => p.alpha > 0);
+
+        const c20 = conservatoryObjects.find(o => o.id === 20).state;
+        if (c20.playTimer > 0) {
+          c20.playTimer = Math.max(0, c20.playTimer - dt);
+          c20.discAngle += dt * 7.5;
+          if (c20.playTimer > 2.1) c20.crankAngle += dt * 12;
+          if (Math.random() < dt * 3.8) c20.waves.push({ r: 16, x: 0, alpha: 0.9 });
+        }
+        c20.waves.forEach(w => { w.r += 54 * dt; w.x -= 68 * dt; w.alpha -= 0.72 * dt; });
+        c20.waves = c20.waves.filter(w => w.alpha > 0);
+      }
+
+      // =========================================================================
+      // 7. SHARED DRAWING HELPERS: HUGE PLAQUES (60px+ FONT), SHADOWS, HALOS
+      // =========================================================================
+      function drawGroundShadow(x, y, rx, ry, alpha = 0.36) {
+        ctx.save();
+        const g = ctx.createRadialGradient(x, y, 4, x, y, rx);
+        g.addColorStop(0, `rgba(12, 8, 6, ${alpha})`);
+        g.addColorStop(0.65, `rgba(12, 8, 6, ${alpha * 0.45})`);
+        g.addColorStop(1, 'rgba(12, 8, 6, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawHoverHalo(x, y, rx, ry) {
+        ctx.save();
+        const pulse = 0.85 + Math.sin(globalTime * 5) * 0.15;
+        const g = ctx.createRadialGradient(x, y, 12, x, y, rx * pulse);
+        g.addColorStop(0, 'rgba(255, 224, 130, 0.36)');
+        g.addColorStop(0.6, 'rgba(255, 198, 92, 0.14)');
+        g.addColorStop(1, 'rgba(255, 180, 60, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx * pulse, ry * pulse, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawNumberPlaque(x, y, text, isHov, style = 'enamel') {
+        const isTwoDigit = text.length > 1;
+        const w = isTwoDigit ? 104 : 84;
+        const h = 76;
+        const r = 14;
+
+        ctx.save();
+        ctx.translate(x, y);
+        if (isHov) {
+          ctx.scale(1.09, 1.09);
+          ctx.shadowColor = 'rgba(255, 224, 132, 0.85)';
+          ctx.shadowBlur = 22;
+        } else {
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+          ctx.shadowBlur = 10;
+          ctx.shadowOffsetY = 5;
+        }
+
+        // Outer metallic rim
+        const rimGrad = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
+        rimGrad.addColorStop(0, '#FFF1C2');
+        rimGrad.addColorStop(0.45, '#D4A244');
+        rimGrad.addColorStop(1, '#7D5416');
+        ctx.fillStyle = rimGrad;
+        ctx.beginPath();
+        ctx.roundRect(-w / 2 - 4, -h / 2 - 4, w + 8, h + 8, r + 3);
+        ctx.fill();
+
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetY = 0;
+
+        // Inner plaque body
+        const bodyGrad = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+        if (style === 'brass') {
+          bodyGrad.addColorStop(0, '#F6DA86');
+          bodyGrad.addColorStop(0.5, '#D49E3D');
+          bodyGrad.addColorStop(1, '#9E6E1E');
+        } else {
+          bodyGrad.addColorStop(0, '#1D334A');
+          bodyGrad.addColorStop(0.55, '#132336');
+          bodyGrad.addColorStop(1, '#0B1624');
+        }
+        ctx.fillStyle = bodyGrad;
+        ctx.beginPath();
+        ctx.roundRect(-w / 2, -h / 2, w, h, r);
+        ctx.fill();
+
+        // Subtle inner bevel line
+        ctx.strokeStyle = style === 'brass' ? 'rgba(255, 248, 214, 0.65)' : 'rgba(244, 206, 128, 0.55)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.roundRect(-w / 2 + 5, -h / 2 + 5, w - 10, h - 10, r - 4);
+        ctx.stroke();
+
+        // Corner brass rivets
+        ctx.fillStyle = style === 'brass' ? '#63410F' : '#E8C068';
+        [
+          [-w / 2 + 11, -h / 2 + 11],
+          [w / 2 - 11, -h / 2 + 11],
+          [-w / 2 + 11, h / 2 - 11],
+          [w / 2 - 11, h / 2 - 11]
+        ].forEach(([rx, ry]) => {
+          ctx.beginPath();
+          ctx.arc(rx, ry, 3, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Bold 60px+ high-contrast number
+        ctx.font = `900 ${isTwoDigit ? 58 : 62}px "Georgia", "Times New Roman", serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+        ctx.fillText(text, 2, 5);
+        ctx.fillStyle = style === 'brass' ? '#1E1409' : '#FFF7E0';
+        ctx.fillText(text, 0, 3);
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 8. SCENE 1: GOLDEN HOUR RAILWAY STATION (1–10)
+      // =========================================================================
+      function drawStationBackground(extLeft, extRight) {
+        const o10 = stationObjects.find(o => o.id === 10).state;
+
+        // Warm Golden-Hour Sunset Sky on the right side
+        const sky = ctx.createLinearGradient(1120, 0, 1120, 620);
+        sky.addColorStop(0, '#302944');
+        sky.addColorStop(0.35, '#8A4F5A');
+        sky.addColorStop(0.68, '#E68A52');
+        sky.addColorStop(1, '#FAD384');
+        ctx.fillStyle = sky;
+        ctx.fillRect(extLeft, -150, extRight - extLeft, 780);
+
+        // Distant twilight hills
+        ctx.fillStyle = '#4B3A4D';
+        ctx.beginPath();
+        ctx.moveTo(1100, 625);
+        ctx.lineTo(1100, 445);
+        ctx.quadraticCurveTo(1320, 405, 1520, 455);
+        ctx.lineTo(extRight, 430);
+        ctx.lineTo(extRight, 625);
+        ctx.closePath();
+        ctx.fill();
+
+        // Steam Locomotive silhouette & glowing headlamp on the far right track
+        ctx.save();
+        const trainX = 1475;
+        ctx.fillStyle = '#1D2026';
+        ctx.beginPath();
+        ctx.roundRect(trainX, 415, 260, 205, 22);
+        ctx.fill();
+        ctx.fillRect(trainX + 36, 358, 38, 66);
+        ctx.fillStyle = '#D9AE58';
+        ctx.fillRect(trainX + 31, 352, 48, 12);
+
+        // Warm locomotive headlamp glow
+        const hl = ctx.createRadialGradient(trainX + 8, 515, 6, trainX + 8, 515, 95);
+        hl.addColorStop(0, 'rgba(255, 248, 205, 0.95)');
+        hl.addColorStop(0.4, 'rgba(255, 210, 120, 0.4)');
+        hl.addColorStop(1, 'rgba(255, 180, 70, 0)');
+        ctx.fillStyle = hl;
+        ctx.beginPath();
+        ctx.arc(trainX + 8, 515, 95, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Rising locomotive steam puffs
+        for (const p of steamPuffs) {
+          ctx.fillStyle = `rgba(255, 240, 220, ${p.alpha})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Railway Semaphore Signal (controlled by Lever #10)
+        ctx.save();
+        ctx.fillStyle = '#2A3038';
+        ctx.fillRect(1316, 250, 14, 380);
+        ctx.translate(1323, 305);
+        ctx.rotate(-o10.semaphoreAngle * 0.72);
+        ctx.fillStyle = '#C93229';
+        ctx.fillRect(-10, -14, 122, 28);
+        ctx.fillStyle = '#FAF2DE';
+        ctx.fillRect(72, -14, 20, 28);
+        ctx.restore();
+
+        // Semaphore signal lamp (Red -> Emerald Green when pulled)
+        const sigCol = o10.semaphoreAngle > 0.5 ? 'rgba(72, 232, 138, 0.9)' : 'rgba(255, 76, 60, 0.92)';
+        const sg = ctx.createRadialGradient(1323, 305, 4, 1323, 305, 42);
+        sg.addColorStop(0, '#FFFFFF');
+        sg.addColorStop(0.3, sigCol);
+        sg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.arc(1323, 305, 42, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Warm Red-Brick Victorian Station Building Wall (left 74%)
+        const wallRight = 1190;
+        const brickG = ctx.createLinearGradient(0, 110, 0, 625);
+        brickG.addColorStop(0, '#5E2B25');
+        brickG.addColorStop(0.5, '#73372F');
+        brickG.addColorStop(1, '#4E221D');
+        ctx.fillStyle = brickG;
+        ctx.fillRect(extLeft, 110, wallRight - extLeft, 515);
+
+        // Subtle horizontal brick mortar lines
+        ctx.strokeStyle = 'rgba(34, 14, 12, 0.35)';
+        ctx.lineWidth = 2;
+        for (let by = 135; by < 620; by += 26) {
+          ctx.beginPath();
+          ctx.moveTo(extLeft, by);
+          ctx.lineTo(wallRight, by);
+          ctx.stroke();
+        }
+
+        // Tall Arched Glowing Station Windows
+        for (let wx = 195; wx <= 1035; wx += 280) {
+          const wg = ctx.createLinearGradient(wx, 240, wx, 555);
+          wg.addColorStop(0, '#FFE4A3');
+          wg.addColorStop(0.55, '#E59D52');
+          wg.addColorStop(1, '#8C4E27');
+          ctx.fillStyle = wg;
+          ctx.beginPath();
+          ctx.arc(wx, 330, 68, Math.PI, 0);
+          ctx.lineTo(wx + 68, 550);
+          ctx.lineTo(wx - 68, 550);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.strokeStyle = '#2B1F1E';
+          ctx.lineWidth = 6;
+          ctx.stroke();
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(wx, 262); ctx.lineTo(wx, 550);
+          ctx.moveTo(wx - 68, 370); ctx.lineTo(wx + 68, 370);
+          ctx.moveTo(wx - 68, 460); ctx.lineTo(wx + 68, 460);
+          ctx.stroke();
+        }
+
+        // Cast-Iron Canopy Columns
+        [105, 445, 785, 1135].forEach(cx => {
+          const cg = ctx.createLinearGradient(cx - 16, 0, cx + 16, 0);
+          cg.addColorStop(0, '#1B222A');
+          cg.addColorStop(0.45, '#3E4B59');
+          cg.addColorStop(1, '#141A21');
+          ctx.fillStyle = cg;
+          ctx.fillRect(cx - 14, 118, 28, 512);
+          ctx.fillRect(cx - 22, 610, 44, 20);
+        });
+
+        // Victorian Station Canopy Roof & Scalloped Valance
+        ctx.fillStyle = '#1D252E';
+        ctx.fillRect(extLeft, -150, extRight - extLeft, 268);
+        ctx.fillStyle = 'rgba(255, 224, 165, 0.14)';
+        for (let sx = 60; sx < 1540; sx += 180) {
+          ctx.fillRect(sx, 14, 128, 80);
+        }
+        ctx.fillStyle = '#161C24';
+        for (let vx = extLeft; vx < extRight; vx += 44) {
+          ctx.beginPath();
+          ctx.arc(vx + 22, 118, 22, 0, Math.PI);
+          ctx.fill();
+        }
+
+        // Perspective Stone Flagstone Platform Floor
+        const floorG = ctx.createLinearGradient(0, 622, 0, 960);
+        floorG.addColorStop(0, '#8A7E75');
+        floorG.addColorStop(0.55, '#736860');
+        floorG.addColorStop(1, '#4B433E');
+        ctx.fillStyle = floorG;
+        ctx.fillRect(extLeft, 622, extRight - extLeft, 360);
+
+        // Perspective paving grid lines
+        ctx.strokeStyle = 'rgba(38, 32, 28, 0.32)';
+        ctx.lineWidth = 2;
+        [665, 720, 790, 875].forEach(py => {
+          ctx.beginPath();
+          ctx.moveTo(extLeft, py);
+          ctx.lineTo(extRight, py);
+          ctx.stroke();
+        });
+        for (let px = -300; px <= 1900; px += 150) {
+          ctx.beginPath();
+          ctx.moveTo(px, 622);
+          ctx.lineTo(800 + (px - 800) * 1.48, 960);
+          ctx.stroke();
+        }
+
+        // Yellow safety edge stripe along bottom foreground
+        ctx.fillStyle = '#D9A63B';
+        ctx.fillRect(extLeft, 886, extRight - extLeft, 12);
+      }
+
+      // Draw each LARGE close-up Railway Station Object (1–10)
+      function drawStationObject(obj) {
+        const isHov = hoveredObjId === obj.id;
+        const st = obj.state;
+        ctx.save();
+
+        if (isHov) {
+          drawHoverHalo(obj.x + (obj.id === 4 ? st.offsetX : 0), obj.y - 95, 138, 138);
+        }
+
+        switch (obj.id) {
+          case 1: { // Victorian Cast-Iron Street Lamp
+            drawGroundShadow(obj.x, obj.y + 10, 56, 16);
+            // Cast-iron post
+            const pg = ctx.createLinearGradient(obj.x - 16, 0, obj.x + 16, 0);
+            pg.addColorStop(0, '#1B222A');
+            pg.addColorStop(0.5, '#43505E');
+            pg.addColorStop(1, '#141920');
+            ctx.fillStyle = pg;
+            ctx.fillRect(obj.x - 13, obj.y - 315, 26, 315);
+            ctx.beginPath();
+            ctx.roundRect(obj.x - 28, obj.y - 32, 56, 32, 6);
+            ctx.fill();
+
+            // Pull chain
+            const pullY = st.chainPull * 24;
+            ctx.strokeStyle = '#DFB65E';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.moveTo(obj.x + 22, obj.y - 295);
+            ctx.lineTo(obj.x + 22, obj.y - 165 + pullY);
+            ctx.stroke();
+            ctx.fillStyle = '#F2CA72';
+            ctx.beginPath();
+            ctx.arc(obj.x + 22, obj.y - 162 + pullY, 7, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Warm radiant lantern glow when switched ON
+            if (st.glow > 0.02) {
+              const lg = ctx.createRadialGradient(obj.x, obj.y - 355, 12, obj.x, obj.y - 355, 210);
+              lg.addColorStop(0, `rgba(255, 246, 195, ${0.88 * st.glow})`);
+              lg.addColorStop(0.45, `rgba(255, 206, 102, ${0.36 * st.glow})`);
+              lg.addColorStop(1, 'rgba(255, 180, 60, 0)');
+              ctx.fillStyle = lg;
+              ctx.beginPath();
+              ctx.arc(obj.x, obj.y - 355, 210, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Orbiting golden moths
+              ctx.fillStyle = `rgba(255, 244, 210, ${0.8 * st.glow})`;
+              st.moths.forEach(m => {
+                const a = m.a + globalTime * 2.6;
+                ctx.beginPath();
+                ctx.ellipse(obj.x + Math.cos(a) * m.r, obj.y - 355 + Math.sin(a * 1.4) * 20, 4.5, 2.5, a, 0, Math.PI * 2);
+                ctx.fill();
+              });
+            }
+
+            // Lantern glass housing & peaked cap
+            ctx.fillStyle = st.glow > 0.1 ? `rgba(255, 236, 158, ${0.45 + 0.55 * st.glow})` : '#4F6170';
+            ctx.beginPath();
+            ctx.moveTo(obj.x - 24, obj.y - 315);
+            ctx.lineTo(obj.x - 36, obj.y - 385);
+            ctx.lineTo(obj.x + 36, obj.y - 385);
+            ctx.lineTo(obj.x + 24, obj.y - 315);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = '#1B222A';
+            ctx.lineWidth = 5;
+            ctx.stroke();
+
+            ctx.fillStyle = '#1B222A';
+            ctx.beginPath();
+            ctx.moveTo(obj.x - 46, obj.y - 385);
+            ctx.lineTo(obj.x, obj.y - 426);
+            ctx.lineTo(obj.x + 46, obj.y - 385);
+            ctx.closePath();
+            ctx.fill();
+
+            drawNumberPlaque(obj.x, obj.y - 115, obj.num, isHov, 'enamel');
+            break;
+          }
+
+          case 2: { // Classic Wooden Station Bench
+            drawGroundShadow(obj.x, obj.y + 12, 134, 22);
+            // Cast-iron legs
+            ctx.fillStyle = '#202830';
+            ctx.fillRect(obj.x - 102, obj.y - 54, 14, 62);
+            ctx.fillRect(obj.x + 88, obj.y - 54, 14, 62);
+            ctx.fillRect(obj.x - 104, obj.y - 134, 10, 82);
+            ctx.fillRect(obj.x + 94, obj.y - 134, 10, 82);
+
+            // Warm oak backrest & seat slats
+            const woodG = ctx.createLinearGradient(0, obj.y - 138, 0, obj.y - 48);
+            woodG.addColorStop(0, '#A86834');
+            woodG.addColorStop(1, '#6E3E1B');
+            ctx.fillStyle = woodG;
+            [-132, -104, -76].forEach(sy => {
+              ctx.beginPath();
+              ctx.roundRect(obj.x - 122, obj.y + sy, 244, 22, 6);
+              ctx.fill();
+            });
+            ctx.beginPath();
+            ctx.roundRect(obj.x - 128, obj.y - 52, 256, 22, 7);
+            ctx.fill();
+
+            if (st.chimeAlpha > 0.02) {
+              ctx.strokeStyle = `rgba(255, 228, 135, ${st.chimeAlpha * 0.7})`;
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.arc(obj.x, obj.y - 95, 70 + (1 - st.chimeAlpha) * 65, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+
+            drawNumberPlaque(obj.x, obj.y - 26, obj.num, isHov, 'brass');
+            break;
+          }
+
+          case 3: { // Bronze Station Bell mounted on Column
+            // Mounting bracket
+            ctx.strokeStyle = '#232B34';
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            ctx.moveTo(obj.x, obj.y - 265);
+            ctx.lineTo(obj.x + 48, obj.y - 265);
+            ctx.stroke();
+
+            // Swinging bronze bell
+            ctx.save();
+            ctx.translate(obj.x + 48, obj.y - 265);
+            ctx.rotate(st.angle * 0.32);
+
+            const bg = ctx.createLinearGradient(-32, 0, 32, 0);
+            bg.addColorStop(0, '#966A1E');
+            bg.addColorStop(0.45, '#F5D378');
+            bg.addColorStop(1, '#755013');
+            ctx.fillStyle = bg;
+            ctx.beginPath();
+            ctx.moveTo(-16, 6);
+            ctx.quadraticCurveTo(-24, 52, -38, 72);
+            ctx.lineTo(38, 72);
+            ctx.quadraticCurveTo(24, 52, 16, 6);
+            ctx.closePath();
+            ctx.fill();
+
+            // Clapper & red braided pull rope
+            ctx.fillStyle = '#593B0C';
+            ctx.beginPath();
+            ctx.arc(0, 74, 9, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#B82E28';
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(0, 76);
+            ctx.lineTo(0, 175);
+            ctx.stroke();
+            ctx.fillStyle = '#E6BE64';
+            ctx.beginPath();
+            ctx.arc(0, 178, 9, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+
+            // Expanding golden sound ripples
+            st.ripples.forEach(r => {
+              ctx.strokeStyle = `rgba(255, 224, 130, ${r.alpha})`;
+              ctx.lineWidth = 3.5;
+              ctx.beginPath();
+              ctx.arc(obj.x + 48, obj.y - 220, r.r, 0, Math.PI * 2);
+              ctx.stroke();
+            });
+
+            drawNumberPlaque(obj.x, obj.y - 84, obj.num, isHov, 'enamel');
+            break;
+          }
+
+          case 4: { // Vintage Brass Luggage Trolley with Leather Suitcases
+            const tx = obj.x + st.offsetX;
+            drawGroundShadow(tx, obj.y + 12, 110, 22);
+
+            // Brass frame & push handle
+            ctx.strokeStyle = '#DFB65E';
+            ctx.lineWidth = 9;
+            ctx.beginPath();
+            ctx.moveTo(tx - 92, obj.y - 148);
+            ctx.lineTo(tx - 78, obj.y - 32);
+            ctx.lineTo(tx + 86, obj.y - 32);
+            ctx.stroke();
+
+            // Large leather trunk
+            ctx.fillStyle = '#7A4222';
+            ctx.beginPath();
+            ctx.roundRect(tx - 62, obj.y - 128, 128, 94, 10);
+            ctx.fill();
+            ctx.fillStyle = '#4A2411';
+            ctx.fillRect(tx - 38, obj.y - 128, 12, 94);
+            ctx.fillRect(tx + 32, obj.y - 128, 12, 94);
+
+            // Smaller green top valise
+            ctx.fillStyle = '#2D5A47';
+            ctx.beginPath();
+            ctx.roundRect(tx - 40, obj.y - 172, 86, 46, 8);
+            ctx.fill();
+
+            // Spoked trolley wheels
+            [tx - 58, tx + 62].forEach(wx => {
+              ctx.save();
+              ctx.translate(wx, obj.y - 14);
+              ctx.rotate(st.wheelAngle);
+              ctx.strokeStyle = '#232B34';
+              ctx.lineWidth = 8;
+              ctx.beginPath();
+              ctx.arc(0, 0, 24, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.strokeStyle = '#DFB65E';
+              ctx.lineWidth = 4;
+              ctx.beginPath();
+              ctx.moveTo(-20, 0); ctx.lineTo(20, 0);
+              ctx.moveTo(0, -20); ctx.lineTo(0, 20);
+              ctx.stroke();
+              ctx.restore();
+            });
+
+            drawNumberPlaque(tx + 2, obj.y - 78, obj.num, isHov, 'brass');
+            break;
+          }
+
+          case 5: { // Crimson & Brass Mechanical Ticket Machine
+            drawGroundShadow(obj.x, obj.y + 10, 76, 18);
+            const mg = ctx.createLinearGradient(obj.x - 66, 0, obj.x + 66, 0);
+            mg.addColorStop(0, '#8A1F1B');
+            mg.addColorStop(0.5, '#C9322B');
+            mg.addColorStop(1, '#751915');
+            ctx.fillStyle = mg;
+            ctx.beginPath();
+            ctx.roundRect(obj.x - 66, obj.y - 252, 132, 252, 18);
+            ctx.fill();
+
+            // Brass trim & slot
+            ctx.fillStyle = '#E0B85C';
+            ctx.fillRect(obj.x - 48, obj.y - 122, 96, 14);
+            ctx.fillStyle = '#1E1A18';
+            ctx.fillRect(obj.x - 38, obj.y - 118, 76, 6);
+
+            // Side crank handle
+            ctx.save();
+            ctx.translate(obj.x + 66, obj.y - 155);
+            ctx.rotate(st.crankAngle);
+            ctx.strokeStyle = '#E0B85C';
+            ctx.lineWidth = 8;
+            ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(28, 0); ctx.stroke();
+            ctx.fillStyle = '#2C221C';
+            ctx.beginPath(); ctx.arc(30, 0, 9, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+
+            // Dispensed golden ticket
+            if (st.ticketActive) {
+              const drop = Math.min(1, st.ticketProgress) * 52;
+              ctx.fillStyle = '#FFF0B8';
+              ctx.fillRect(obj.x - 24, obj.y - 114 + drop, 48, 32);
+              ctx.strokeStyle = '#B87A24';
+              ctx.lineWidth = 2;
+              ctx.strokeRect(obj.x - 20, obj.y - 110 + drop, 40, 24);
+            }
+
+            drawNumberPlaque(obj.x, obj.y - 186, obj.num, isHov, 'enamel');
+            break;
+          }
+
+          case 6: { // Emerald Cast-Iron Pillar Postbox
+            drawGroundShadow(obj.x, obj.y + 12, 60, 18);
+            const pg = ctx.createLinearGradient(obj.x - 52, 0, obj.x + 52, 0);
+            pg.addColorStop(0, '#164232');
+            pg.addColorStop(0.45, '#2B7558');
+            pg.addColorStop(1, '#103024');
+            ctx.fillStyle = pg;
+            ctx.beginPath();
+            ctx.arc(obj.x, obj.y - 178, 52, Math.PI, 0);
+            ctx.lineTo(obj.x + 52, obj.y);
+            ctx.lineTo(obj.x - 52, obj.y);
+            ctx.closePath();
+            ctx.fill();
+
+            // Brass mail slot & animated flap
+            ctx.fillStyle = '#121C18';
+            ctx.fillRect(obj.x - 32, obj.y - 158, 64, 16);
+            ctx.fillStyle = '#DFB65E';
+            ctx.fillRect(obj.x - 34, obj.y - 158 - st.flapOpen * 12, 68, 12);
+
+            // Dropped cream envelope
+            if (st.letterDrop > 0.05) {
+              ctx.fillStyle = '#FFF5DC';
+              ctx.fillRect(obj.x - 20, obj.y - 156 - st.letterDrop * 34, 40, 24);
+            }
+
+            // Little brass flag on side
+            if (st.flagUp > 0.02) {
+              ctx.save();
+              ctx.translate(obj.x + 52, obj.y - 140);
+              ctx.rotate(-st.flagUp * 1.2);
+              ctx.fillStyle = '#D93829';
+              ctx.fillRect(0, -14, 28, 14);
+              ctx.restore();
+            }
+
+            drawNumberPlaque(obj.x, obj.y - 78, obj.num, isHov, 'brass');
+            break;
+          }
+
+          case 7: { // Wooden Shipping Crate with Pop-Out Songbird
+            drawGroundShadow(obj.x, obj.y + 12, 92, 20);
+            // Crate body
+            ctx.fillStyle = '#8C5B32';
+            ctx.fillRect(obj.x - 76, obj.y - 134, 152, 134);
+            ctx.strokeStyle = '#523218';
+            ctx.lineWidth = 8;
+            ctx.strokeRect(obj.x - 76, obj.y - 134, 152, 134);
+            ctx.beginPath();
+            ctx.moveTo(obj.x - 76, obj.y - 134);
+            ctx.lineTo(obj.x + 76, obj.y);
+            ctx.stroke();
+
+            // Hinged wooden lid
+            ctx.save();
+            ctx.translate(obj.x - 76, obj.y - 134);
+            ctx.rotate(-st.lidOpen * 0.85);
+            ctx.fillStyle = '#A86E3E';
+            ctx.fillRect(0, -14, 152, 14);
+            ctx.restore();
+
+            // Blue & gold songbird hopping out
+            if (st.birdY > 0.02) {
+              const by = obj.y - 122 - st.birdY * 58;
+              const wing = Math.sin(st.wingPhase) * 14;
+              ctx.save();
+              ctx.translate(obj.x + 8, by);
+              ctx.fillStyle = '#4B82B8';
+              ctx.beginPath();
+              ctx.ellipse(0, 0, 24, 15, -0.15, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#79AEE0';
+              ctx.beginPath();
+              ctx.ellipse(-4, -4 - Math.abs(wing) * 0.4, 16, 9, -0.4, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#F2C14E';
+              ctx.beginPath();
+              ctx.moveTo(22, -4); ctx.lineTo(34, 0); ctx.lineTo(22, 5);
+              ctx.closePath();
+              ctx.fill();
+              ctx.restore();
+            }
+
+            drawNumberPlaque(obj.x, obj.y - 66, obj.num, isHov, 'enamel');
+            break;
+          }
+
+          case 8: { // Mechanical Split-Flap Departure Board
+            drawGroundShadow(obj.x, obj.y + 10, 108, 18);
+            // Iron stand legs
+            ctx.fillStyle = '#202830';
+            ctx.fillRect(obj.x - 86, obj.y - 120, 14, 120);
+            ctx.fillRect(obj.x + 72, obj.y - 120, 14, 120);
+
+            // Board frame
+            ctx.fillStyle = '#181E26';
+            ctx.beginPath();
+            ctx.roundRect(obj.x - 112, obj.y - 258, 224, 148, 12);
+            ctx.fill();
+            ctx.strokeStyle = '#DFB65E';
+            ctx.lineWidth = 5;
+            ctx.stroke();
+
+            // Colorful split-flap route bars (flip dynamically when clicked)
+            const palettes = [
+              ['#F2A83B', '#4BA3E3', '#52C478'],
+              ['#E35B52', '#F2C84B', '#68B8E8'],
+              ['#62C98A', '#E88B4D', '#B07CE8']
+            ];
+            const cols = palettes[st.routeSet];
+            cols.forEach((col, i) => {
+              const fy = obj.y - 234 + i * 38;
+              const flipScale = st.flipTimer > 0 ? Math.abs(Math.cos(st.flipTimer * 18 + i)) : 1;
+              ctx.save();
+              ctx.translate(obj.x - 90, fy + 12);
+              ctx.scale(1, Math.max(0.15, flipScale));
+              ctx.fillStyle = col;
+              ctx.beginPath();
+              ctx.roundRect(0, -12, 120 + ((i + st.routeSet) % 3) * 24, 24, 5);
+              ctx.fill();
+              ctx.restore();
+            });
+
+            drawNumberPlaque(obj.x, obj.y - 72, obj.num, isHov, 'brass');
+            break;
+          }
+
+          case 9: { // Cast-Iron Station Water Pump & Stone Basin
+            drawGroundShadow(obj.x, obj.y + 12, 82, 20);
+            // Stone basin
+            ctx.fillStyle = '#8A847D';
+            ctx.beginPath();
+            ctx.ellipse(obj.x - 16, obj.y - 34, 68, 26, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#2E7C94';
+            ctx.beginPath();
+            ctx.ellipse(obj.x - 16, obj.y - 36, 54, 18, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Cast-iron pump column
+            ctx.fillStyle = '#24303B';
+            ctx.fillRect(obj.x + 14, obj.y - 196, 30, 188);
+            ctx.fillRect(obj.x - 26, obj.y - 154, 42, 16);
+
+            // Animated pump handle
+            ctx.save();
+            ctx.translate(obj.x + 42, obj.y - 166);
+            ctx.rotate(-0.4 + st.pumpAngle * 0.85);
+            ctx.strokeStyle = '#1B222A';
+            ctx.lineWidth = 10;
+            ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(54, -22); ctx.stroke();
+            ctx.restore();
+
+            // Pouring water arc & ripples
+            if (st.waterTimer > 0) {
+              ctx.strokeStyle = 'rgba(185, 240, 255, 0.9)';
+              ctx.lineWidth = 8;
+              ctx.beginPath();
+              ctx.moveTo(obj.x - 24, obj.y - 144);
+              ctx.quadraticCurveTo(obj.x - 42, obj.y - 96, obj.x - 26, obj.y - 38);
+              ctx.stroke();
+            }
+            st.ripples.forEach(r => {
+              ctx.strokeStyle = `rgba(215, 248, 255, ${r.alpha})`;
+              ctx.lineWidth = 2.5;
+              ctx.beginPath();
+              ctx.ellipse(obj.x - 22, obj.y - 36, r.r, r.r * 0.32, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            });
+
+            drawNumberPlaque(obj.x - 12, obj.y - 18, obj.num, isHov, 'enamel');
+            break;
+          }
+
+          case 10: { // Heavy Railway Signal Switch Lever
+            drawGroundShadow(obj.x, obj.y + 10, 68, 18);
+            // Lever base housing
+            ctx.fillStyle = '#252E38';
+            ctx.beginPath();
+            ctx.arc(obj.x, obj.y - 24, 48, Math.PI, 0);
+            ctx.fill();
+
+            // Tall crimson iron lever
+            ctx.save();
+            ctx.translate(obj.x, obj.y - 24);
+            ctx.rotate(-0.48 + st.leverPos * 0.96);
+            ctx.strokeStyle = '#C93229';
+            ctx.lineWidth = 14;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(0, -188);
+            ctx.stroke();
+            ctx.fillStyle = '#F2CA72';
+            ctx.beginPath();
+            ctx.arc(0, -192, 14, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+
+            drawNumberPlaque(obj.x, obj.y - 42, obj.num, isHov, 'brass');
+            break;
+          }
+        }
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 9. SCENE 2: VICTORIAN BOTANICAL CONSERVATORY (11–20)
+      // =========================================================================
+      function drawConservatoryBackground(extLeft, extRight) {
+        const ventOpen = conservatoryObjects.find(o => o.id === 16).state.openPos;
+
+        // Warm Morning Glasshouse Sky behind misty glass panes
+        const sky = ctx.createLinearGradient(0, -80, 0, 560);
+        sky.addColorStop(0, '#A8D2C6');
+        sky.addColorStop(0.4, '#DCECD8');
+        sky.addColorStop(0.75, '#F8E8B8');
+        sky.addColorStop(1, '#C5D9B5');
+        ctx.fillStyle = sky;
+        ctx.fillRect(extLeft, -150, extRight - extLeft, 760);
+
+        // Lush layered tropical palm & monstera silhouettes behind misty glass
+        ctx.fillStyle = 'rgba(38, 86, 60, 0.34)';
+        for (let i = 0; i < 9; i++) {
+          const px = 80 + i * 190;
+          const py = 545;
+          const sway = Math.sin(globalTime * 1.1 + i) * 6;
+          for (let f = -3; f <= 3; f++) {
+            ctx.save();
+            ctx.translate(px, py - 120);
+            ctx.rotate(f * 0.34 + sway * 0.008);
+            ctx.beginPath();
+            ctx.ellipse(0, -110, 26, 118, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        // High Arched Wrought-Iron & Glass Dome Mullions
+        ctx.strokeStyle = '#2B3B35';
+        ctx.lineWidth = 7;
+        for (let ax = -160; ax <= 1760; ax += 320) {
+          ctx.beginPath();
+          ctx.arc(ax + 160, 235, 160, Math.PI, 0);
+          ctx.lineTo(ax + 320, 560);
+          ctx.moveTo(ax, 235);
+          ctx.lineTo(ax, 560);
+          ctx.stroke();
+
+          // Upper glass louvers (tilt open when #16 Roof Vent Crank is turned!)
+          ctx.save();
+          ctx.translate(ax + 160, 128);
+          ctx.rotate(-ventOpen * 0.42);
+          ctx.fillStyle = `rgba(255, 250, 224, ${0.28 + ventOpen * 0.35})`;
+          ctx.fillRect(-72, -10, 144, 20);
+          ctx.strokeStyle = '#2B3B35';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(-72, -10, 144, 20);
+          ctx.restore();
+        }
+
+        // Horizontal wrought-iron transoms
+        ctx.lineWidth = 5;
+        [235, 395].forEach(hy => {
+          ctx.beginPath();
+          ctx.moveTo(extLeft, hy);
+          ctx.lineTo(extRight, hy);
+          ctx.stroke();
+        });
+
+        // Swaying Hanging Ivy Vines from iron arches
+        ctx.strokeStyle = '#2D613E';
+        ctx.lineWidth = 4;
+        for (let vx = 180; vx <= 1460; vx += 320) {
+          const sway = Math.sin(globalTime * 1.8 + vx) * (7 + ventOpen * 14);
+          ctx.beginPath();
+          ctx.moveTo(vx, 75);
+          ctx.quadraticCurveTo(vx + sway, 175, vx + sway * 1.3, 255);
+          ctx.stroke();
+          ctx.fillStyle = '#3E824F';
+          for (let ly = 100; ly <= 245; ly += 28) {
+            ctx.beginPath();
+            ctx.ellipse(vx + sway * ((ly - 75) / 180) + (ly % 2 === 0 ? 10 : -10), ly, 11, 6, 0.4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Diagonal Golden Morning Sunbeams streaming through the dome
+        const beamBoost = 1 + ventOpen * 0.65;
+        ctx.save();
+        [260, 680, 1120].forEach((bx, idx) => {
+          const bg = ctx.createLinearGradient(bx, 0, bx + 240, 740);
+          bg.addColorStop(0, `rgba(255, 245, 190, ${0.24 * beamBoost})`);
+          bg.addColorStop(0.6, `rgba(255, 232, 160, ${0.11 * beamBoost})`);
+          bg.addColorStop(1, 'rgba(255, 225, 140, 0)');
+          ctx.fillStyle = bg;
+          ctx.beginPath();
+          ctx.moveTo(bx - 65, -40);
+          ctx.lineTo(bx + 95, -40);
+          ctx.lineTo(bx + 360 + idx * 15, 760);
+          ctx.lineTo(bx + 120 + idx * 15, 760);
+          ctx.closePath();
+          ctx.fill();
+        });
+        ctx.restore();
+
+        // Warm Brick-and-Stone Low Perimeter Wall
+        const wallG = ctx.createLinearGradient(0, 520, 0, 626);
+        wallG.addColorStop(0, '#B8A892');
+        wallG.addColorStop(0.18, '#8E5A44');
+        wallG.addColorStop(1, '#593628');
+        ctx.fillStyle = wallG;
+        ctx.fillRect(extLeft, 520, extRight - extLeft, 108);
+        ctx.fillStyle = '#CFC1AB';
+        ctx.fillRect(extLeft, 514, extRight - extLeft, 18);
+
+        // Detailed Checkered Terracotta-and-Limestone Conservatory Floor
+        const floorG = ctx.createLinearGradient(0, 622, 0, 960);
+        floorG.addColorStop(0, '#A86F54');
+        floorG.addColorStop(0.5, '#8F5A42');
+        floorG.addColorStop(1, '#5C3828');
+        ctx.fillStyle = floorG;
+        ctx.fillRect(extLeft, 622, extRight - extLeft, 380);
+
+        // Perspective alternating limestone tiles
+        const rows = 6;
+        const yStops = [622, 658, 702, 756, 822, 900, 980];
+        for (let r = 0; r < rows; r++) {
+          const y1 = yStops[r];
+          const y2 = yStops[r + 1];
+          for (let c = -4; c < 18; c++) {
+            if ((r + c) % 2 === 0) {
+              const x1a = 800 + (c * 125 - 800) * (1 + r * 0.085);
+              const x1b = 800 + ((c + 1) * 125 - 800) * (1 + r * 0.085);
+              const x2a = 800 + (c * 125 - 800) * (1 + (r + 1) * 0.085);
+              const x2b = 800 + ((c + 1) * 125 - 800) * (1 + (r + 1) * 0.085);
+              ctx.fillStyle = 'rgba(232, 220, 196, 0.42)';
+              ctx.beginPath();
+              ctx.moveTo(x1a, y1);
+              ctx.lineTo(x1b, y1);
+              ctx.lineTo(x2b, y2);
+              ctx.lineTo(x2a, y2);
+              ctx.closePath();
+              ctx.fill();
+            }
+          }
+        }
+
+        // Subtle glossy moisture sheen
+        const sheen = ctx.createRadialGradient(820, 740, 40, 820, 740, 680);
+        sheen.addColorStop(0, 'rgba(255, 246, 205, 0.22)');
+        sheen.addColorStop(1, 'rgba(255, 230, 170, 0)');
+        ctx.fillStyle = sheen;
+        ctx.fillRect(extLeft, 622, extRight - extLeft, 340);
+      }
+
+      // Draw each LARGE close-up Conservatory Object (11–20)
+      function drawConservatoryObject(obj) {
+        const isHov = hoveredObjId === obj.id;
+        const st = obj.state;
+        ctx.save();
+
+        if (isHov) {
+          drawHoverHalo(obj.x + (obj.id === 18 ? st.offsetX : 0), obj.y - 95, 138, 138);
+        }
+
+        switch (obj.id) {
+          case 11: { // Brass Mist Valve & Overhead Copper Pipes + Lush Ferns
+            drawGroundShadow(obj.x, obj.y + 10, 72, 18);
+            // Lush fern cluster at base that sways when misted
+            const sway = st.mistTimer > 0 ? Math.sin(globalTime * 11) * 8 : Math.sin(globalTime * 2) * 2;
+            ctx.fillStyle = st.mistTimer > 0 ? '#3E8E52' : '#2E6E3E';
+            for (let f = -2; f <= 2; f++) {
+              ctx.save();
+              ctx.translate(obj.x + f * 18, obj.y - 12);
+              ctx.rotate(f * 0.42 + sway * 0.02);
+              ctx.beginPath();
+              ctx.ellipse(0, -45, 15, 52, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+            }
+
+            // Copper vertical pipe & overhead mist bar
+            const cp = ctx.createLinearGradient(obj.x - 14, 0, obj.x + 14, 0);
+            cp.addColorStop(0, '#804022');
+            cp.addColorStop(0.45, '#E39A64');
+            cp.addColorStop(1, '#632E15');
+            ctx.fillStyle = cp;
+            ctx.fillRect(obj.x - 11, obj.y - 325, 22, 325);
+            ctx.fillRect(obj.x - 75, obj.y - 325, 150, 16);
+
+            // Red/brass valve wheel
+            ctx.save();
+            ctx.translate(obj.x, obj.y - 185);
+            ctx.rotate(st.valveAngle);
+            ctx.strokeStyle = '#C9342B';
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            ctx.arc(0, 0, 34, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.strokeStyle = '#E8C26A';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.moveTo(-30, 0); ctx.lineTo(30, 0);
+            ctx.moveTo(0, -30); ctx.lineTo(0, 30);
+            ctx.stroke();
+            ctx.restore();
+
+            // Shimmering mist droplets
+            st.drops.forEach(d => {
+              ctx.fillStyle = `rgba(215, 245, 255, ${d.alpha})`;
+              ctx.beginPath();
+              ctx.arc(obj.x + d.x, obj.y + d.y, 3.8, 0, Math.PI * 2);
+              ctx.fill();
+            });
+
+            drawNumberPlaque(obj.x, obj.y - 82, obj.num, isHov, 'enamel');
+            break;
+          }
+
+          case 12: { // Ornate Wrought-Iron Conservatory Bench + Monarch Butterfly
+            drawGroundShadow(obj.x, obj.y + 12, 134, 22);
+            ctx.strokeStyle = '#1E332B';
+            ctx.lineWidth = 8;
+            ctx.beginPath();
+            ctx.roundRect(obj.x - 116, obj.y - 142, 232, 74, 18);
+            ctx.stroke();
+            // Scrollwork slats
+            ctx.lineWidth = 4;
+            for (let sx = -84; sx <= 84; sx += 42) {
+              ctx.beginPath();
+              ctx.arc(obj.x + sx, obj.y - 105, 18, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            ctx.fillStyle = '#28453A';
+            ctx.beginPath();
+            ctx.roundRect(obj.x - 122, obj.y - 68, 244, 24, 7);
+            ctx.fill();
+            // Legs
+            ctx.fillRect(obj.x - 104, obj.y - 46, 12, 54);
+            ctx.fillRect(obj.x + 92, obj.y - 46, 12, 54);
+
+            // Monarch butterfly fluttering to armrest
+            if (st.bflyActive) {
+              const p = st.bflyProg;
+              const bx = obj.x + 112 + (1 - Math.sin(Math.min(1, p * 2.2) * Math.PI * 0.5)) * 130;
+              const by = obj.y - 78 - Math.abs(Math.sin(p * Math.PI * 2)) * 55 * (p < 0.4 || p > 0.75 ? 1 : 0.12);
+              const flap = Math.abs(Math.sin(globalTime * 18));
+              ctx.save();
+              ctx.translate(bx, by);
+              ctx.fillStyle = '#F28524';
+              ctx.beginPath();
+              ctx.ellipse(-10 * flap, -6, 14 * flap, 10, -0.3, 0, Math.PI * 2);
+              ctx.ellipse(10 * flap, -6, 14 * flap, 10, 0.3, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#1A1614';
+              ctx.fillRect(-2, -10, 4, 16);
+              ctx.restore();
+            }
+
+            drawNumberPlaque(obj.x, obj.y - 26, obj.num, isHov, 'brass');
+            break;
+          }
+
+          case 13: { // Carved Stone Koi Pond & Tiered Fountain
+            drawGroundShadow(obj.x, obj.y + 10, 130, 26);
+            // Carved stone basin
+            const sg = ctx.createLinearGradient(obj.x - 120, obj.y - 78, obj.x + 120, obj.y);
+            sg.addColorStop(0, '#B5ADA0');
+            sg.addColorStop(0.5, '#8F877B');
+            sg.addColorStop(1, '#5E584F');
+            ctx.fillStyle = sg;
+            ctx.beginPath();
+            ctx.ellipse(obj.x, obj.y - 36, 122, 42, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillRect(obj.x - 122, obj.y - 36, 244, 34);
+            ctx.beginPath();
+            ctx.ellipse(obj.x, obj.y - 2, 122, 30, 0, 0, Math.PI);
+            ctx.fill();
+
+            // Clear turquoise pond water
+            ctx.fillStyle = '#2B7D8C';
+            ctx.beginPath();
+            ctx.ellipse(obj.x, obj.y - 38, 104, 30, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Tiered center fountain pedestal & surging water jets
+            ctx.fillStyle = '#9C9488';
+            ctx.fillRect(obj.x - 16, obj.y - 142, 32, 108);
+            ctx.beginPath();
+            ctx.ellipse(obj.x, obj.y - 122, 42, 14, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            const jetH = 44 + st.surge * 54;
+            ctx.strokeStyle = 'rgba(215, 248, 255, 0.86)';
+            ctx.lineWidth = 4.5;
+            [-1, 1].forEach(dir => {
+              ctx.beginPath();
+              ctx.moveTo(obj.x, obj.y - 142);
+              ctx.quadraticCurveTo(obj.x + dir * 28, obj.y - 142 - jetH, obj.x + dir * 68, obj.y - 42);
+              ctx.stroke();
+            });
+
+            // Two vibrant orange-and-white Koi fish swirling/leaping
+            for (let k = 0; k < 2; k++) {
+              const ang = globalTime * (1.8 + (st.koiTimer > 0 ? 2.4 : 0)) + k * Math.PI;
+              const kx = obj.x + Math.cos(ang) * 64;
+              const ky = obj.y - 38 + Math.sin(ang) * 16 - (st.koiTimer > 0 ? Math.max(0, Math.sin(ang * 2)) * 28 : 0);
+              ctx.save();
+              ctx.translate(kx, ky);
+              ctx.rotate(ang + Math.PI * 0.5);
+              ctx.fillStyle = k === 0 ? '#F26422' : '#FFF7EB';
+              ctx.beginPath();
+              ctx.ellipse(0, 0, 18, 7.5, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = k === 0 ? '#FFF7EB' : '#F25A1D';
+              ctx.beginPath();
+              ctx.arc(4, 0, 5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+            }
+
+            st.ripples.forEach(r => {
+              ctx.strokeStyle = `rgba(225, 250, 255, ${r.alpha})`;
+              ctx.lineWidth = 2.5;
+              ctx.beginPath();
+              ctx.ellipse(obj.x, obj.y - 38, r.r, r.r * 0.3, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            });
+
+            drawNumberPlaque(obj.x, obj.y - 18, obj.num, isHov, 'enamel');
+            break;
+          }
+
+          case 14: { // Hanging Wrought-Iron Bird Feeder & Perch + Tropical Finch
+            drawGroundShadow(obj.x, obj.y + 10, 52, 16);
+            ctx.strokeStyle = '#1E2C27';
+            ctx.lineWidth = 9;
+            ctx.beginPath();
+            ctx.moveTo(obj.x - 16, obj.y);
+            ctx.lineTo(obj.x - 16, obj.y - 285);
+            ctx.quadraticCurveTo(obj.x - 16, obj.y - 315, obj.x + 36, obj.y - 305);
+            ctx.stroke();
+
+            ctx.save();
+            ctx.translate(obj.x + 36, obj.y - 302);
+            ctx.rotate(st.swing * 0.22);
+            // Brass cord
+            ctx.strokeStyle = '#DFB65E';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.moveTo(0, 0); ctx.lineTo(0, 165);
+            ctx.stroke();
+
+            // Feeder roof & tray
+            ctx.fillStyle = '#2B5946';
+            ctx.beginPath();
+            ctx.moveTo(-42, 92); ctx.lineTo(0, 62); ctx.lineTo(42, 92);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#D9AE58';
+            ctx.fillRect(-36, 134, 72, 12);
+
+            // Colorful Tropical Finch perched & bobbing
+            if (st.birdTimer > 0) {
+              const bob = Math.sin(st.bobPhase) * 4;
+              ctx.save();
+              ctx.translate(6, 122 + bob);
+              ctx.fillStyle = '#29A3A3';
+              ctx.beginPath();
+              ctx.ellipse(0, 0, 22, 13, -0.2, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#F5C43D';
+              ctx.beginPath();
+              ctx.arc(16, -12, 10, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#E84D2E';
+              ctx.beginPath();
+              ctx.moveTo(24, -12); ctx.lineTo(35, -9); ctx.lineTo(24, -6);
+              ctx.closePath();
+              ctx.fill();
+              ctx.restore();
+            }
+            ctx.restore();
+
+            drawNumberPlaque(obj.x, obj.y - 68, obj.num, isHov, 'brass');
+            break;
+          }
+
+          case 15: { // Botanist's Terracotta Potting Bench + Blooming Hibiscus
+            drawGroundShadow(obj.x, obj.y + 12, 118, 22);
+            // Wooden potting table
+            ctx.fillStyle = '#6E472B';
+            ctx.fillRect(obj.x - 98, obj.y - 115, 16, 115);
+            ctx.fillRect(obj.x + 82, obj.y - 115, 16, 115);
+            ctx.fillStyle = '#8F5E38';
+            ctx.beginPath();
+            ctx.roundRect(obj.x - 112, obj.y - 128, 224, 24, 6);
+            ctx.fill();
+
+            // Large ceramic pot
+            ctx.fillStyle = '#B85A3A';
+            ctx.beginPath();
+            ctx.moveTo(obj.x - 12, obj.y - 128);
+            ctx.lineTo(obj.x + 56, obj.y - 128);
+            ctx.lineTo(obj.x + 68, obj.y - 196);
+            ctx.lineTo(obj.x - 24, obj.y - 196);
+            ctx.closePath();
+            ctx.fill();
+
+            // Sprouting & blooming red-and-gold Hibiscus
+            const stemH = 26 + st.bloom * 64;
+            ctx.strokeStyle = '#2E7D43';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.moveTo(obj.x + 22, obj.y - 196);
+            ctx.lineTo(obj.x + 22, obj.y - 196 - stemH);
+            ctx.stroke();
+
+            if (st.bloom > 0.08) {
+              const r = 8 + st.bloom * 24;
+              ctx.save();
+              ctx.translate(obj.x + 22, obj.y - 196 - stemH);
+              ctx.fillStyle = '#E0343E';
+              for (let p = 0; p < 5; p++) {
+                const a = (p * Math.PI * 2) / 5;
+                ctx.beginPath();
+                ctx.arc(Math.cos(a) * r * 0.72, Math.sin(a) * r * 0.72, r * 0.65, 0, Math.PI * 2);
+                ctx.fill();
+              }
+              ctx.fillStyle = '#FAD24B';
+              ctx.beginPath();
+              ctx.arc(0, 0, r * 0.35, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+            }
+
+            // Copper watering can (tilts & pours when active)
+            ctx.save();
+            const isPour = st.pourTimer > 0;
+            ctx.translate(obj.x - 56 + (isPour ? 22 : 0), obj.y - 156 - (isPour ? 52 : 0));
+            ctx.rotate(isPour ? 0.55 : 0);
+            ctx.fillStyle = '#D1824B';
+            ctx.beginPath();
+            ctx.roundRect(-24, -22, 48, 44, 8);
+            ctx.fill();
+            ctx.strokeStyle = '#D1824B';
+            ctx.lineWidth = 7;
+            ctx.beginPath();
+            ctx.moveTo(22, 4); ctx.lineTo(52, -20);
+            ctx.stroke();
+            if (isPour) {
+              ctx.strokeStyle = 'rgba(175, 232, 255, 0.88)';
+              ctx.lineWidth = 5;
+              ctx.beginPath();
+              ctx.moveTo(52, -20); ctx.lineTo(74, 38);
+              ctx.stroke();
+            }
+            ctx.restore();
+
+            drawNumberPlaque(obj.x, obj.y - 64, obj.num, isHov, 'enamel');
+            break;
+          }
+
+          case 16: { // Cast-Iron Roof Vent Crank Mechanism
+            drawGroundShadow(obj.x, obj.y + 10, 62, 18);
+            ctx.fillStyle = '#25332E';
+            ctx.fillRect(obj.x - 16, obj.y - 235, 32, 235);
+            // Vertical gear rod reaching upward
+            ctx.fillStyle = '#4B5E57';
+            ctx.fillRect(obj.x - 5, obj.y - 360, 10, 140);
+
+            // Heavy spoked iron crank wheel
+            ctx.save();
+            ctx.translate(obj.x, obj.y - 175);
+            ctx.rotate(st.wheelAngle);
+            ctx.strokeStyle = '#1F2B27';
+            ctx.lineWidth = 11;
+            ctx.beginPath();
+            ctx.arc(0, 0, 56, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.lineWidth = 6;
+            for (let s = 0; s < 3; s++) {
+              const a = (s * Math.PI) / 3;
+              ctx.beginPath();
+              ctx.moveTo(-Math.cos(a) * 54, -Math.sin(a) * 54);
+              ctx.lineTo(Math.cos(a) * 54, Math.sin(a) * 54);
+              ctx.stroke();
+            }
+            ctx.fillStyle = '#DFB65E';
+            ctx.beginPath();
+            ctx.arc(52, 0, 10, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+
+            drawNumberPlaque(obj.x, obj.y - 62, obj.num, isHov, 'brass');
+            break;
+          }
+
+          case 17: { // Antique Brass Barometer & Hygrometer Stand
+            drawGroundShadow(obj.x, obj.y + 10, 56, 16);
+            ctx.fillStyle = '#5C3822';
+            ctx.fillRect(obj.x - 16, obj.y - 155, 32, 155);
+            ctx.beginPath();
+            ctx.roundRect(obj.x - 42, obj.y - 26, 84, 26, 6);
+            ctx.fill();
+
+            // Large gleaming brass dial housing
+            ctx.fillStyle = '#D9AB4E';
+            ctx.beginPath();
+            ctx.arc(obj.x, obj.y - 196, 62, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#FAF3DF';
+            ctx.beginPath();
+            ctx.arc(obj.x, obj.y - 196, 51, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Dual needles
+            ctx.save();
+            ctx.translate(obj.x, obj.y - 196);
+            ctx.save();
+            ctx.rotate(st.n1);
+            ctx.strokeStyle = '#1E242B';
+            ctx.lineWidth = 4;
+            ctx.beginPath(); ctx.moveTo(0, 10); ctx.lineTo(0, -42); ctx.stroke();
+            ctx.restore();
+            ctx.save();
+            ctx.rotate(st.n2);
+            ctx.strokeStyle = '#C93229';
+            ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(0, 8); ctx.lineTo(0, -36); ctx.stroke();
+            ctx.restore();
+            if (st.glint > 0.05) {
+              ctx.fillStyle = `rgba(255, 255, 240, ${st.glint * 0.65})`;
+              ctx.beginPath();
+              ctx.arc(-18, -18, 22 * st.glint, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+
+            drawNumberPlaque(obj.x, obj.y - 78, obj.num, isHov, 'enamel');
+            break;
+          }
+
+          case 18: { // Vintage Wooden Gardener's Wheelbarrow
+            const wx = obj.x + st.offsetX;
+            drawGroundShadow(wx, obj.y + 12, 112, 22);
+
+            // Wooden handles & legs
+            ctx.strokeStyle = '#6E4526';
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            ctx.moveTo(wx - 105, obj.y - 66);
+            ctx.lineTo(wx + 86, obj.y - 28);
+            ctx.moveTo(wx - 58, obj.y - 54);
+            ctx.lineTo(wx - 58, obj.y + 6);
+            ctx.stroke();
+
+            // Mossy soil & terracotta pot inside
+            ctx.fillStyle = '#4A3422';
+            ctx.beginPath();
+            ctx.ellipse(wx + 2, obj.y - 96, 62, 24, 0, Math.PI, 0);
+            ctx.fill();
+            ctx.fillStyle = '#3B7A47';
+            ctx.beginPath();
+            ctx.arc(wx - 16, obj.y - 114, 18, 0, Math.PI * 2);
+            ctx.arc(wx + 12, obj.y - 118, 16, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Wooden tray
+            ctx.fillStyle = '#8F5A32';
+            ctx.beginPath();
+            ctx.moveTo(wx - 68, obj.y - 98);
+            ctx.lineTo(wx + 74, obj.y - 98);
+            ctx.lineTo(wx + 56, obj.y - 44);
+            ctx.lineTo(wx - 52, obj.y - 44);
+            ctx.closePath();
+            ctx.fill();
+
+            // Front spoked wheel
+            ctx.save();
+            ctx.translate(wx + 88, obj.y - 14);
+            ctx.rotate(st.wheelAngle);
+            ctx.strokeStyle = '#4A2E19';
+            ctx.lineWidth = 8;
+            ctx.beginPath();
+            ctx.arc(0, 0, 26, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(-22, 0); ctx.lineTo(22, 0);
+            ctx.moveTo(0, -22); ctx.lineTo(0, 22);
+            ctx.stroke();
+            ctx.restore();
+
+            drawNumberPlaque(wx, obj.y - 68, obj.num, isHov, 'brass');
+            break;
+          }
+
+          case 19: { // Glass Botanical Bell Jar (Cloche) with Rare Orchid
+            drawGroundShadow(obj.x, obj.y + 10, 68, 18);
+            // Pedestal stand
+            ctx.fillStyle = '#523420';
+            ctx.beginPath();
+            ctx.roundRect(obj.x - 56, obj.y - 116, 112, 116, 10);
+            ctx.fill();
+
+            // Rare Violet-and-Gold Orchid inside
+            const unfurl = 0.65 + st.liftPos * 0.45;
+            ctx.strokeStyle = '#2E7D43';
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(obj.x, obj.y - 116);
+            ctx.quadraticCurveTo(obj.x - 10, obj.y - 158, obj.x + 4, obj.y - 188);
+            ctx.stroke();
+            ctx.save();
+            ctx.translate(obj.x + 4, obj.y - 188);
+            ctx.scale(unfurl, unfurl);
+            ctx.fillStyle = '#B84CE0';
+            for (let p = 0; p < 5; p++) {
+              const a = (p * Math.PI * 2) / 5;
+              ctx.beginPath();
+              ctx.ellipse(Math.cos(a) * 16, Math.sin(a) * 16, 14, 9, a, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.fillStyle = '#FFD65A';
+            ctx.beginPath();
+            ctx.arc(0, 0, 8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+
+            // Floating golden fragrant pollen clouds
+            st.pollen.forEach(p => {
+              ctx.fillStyle = `rgba(255, 230, 120, ${p.alpha})`;
+              ctx.beginPath();
+              ctx.arc(obj.x + p.x, obj.y + p.y, p.r, 0, Math.PI * 2);
+              ctx.fill();
+            });
+
+            // Domed Glass Bell Jar (lifts gracefully upward)
+            const liftY = st.liftPos * 74;
+            ctx.save();
+            ctx.translate(obj.x, obj.y - 116 - liftY);
+            ctx.fillStyle = 'rgba(220, 245, 255, 0.28)';
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.arc(0, -68, 48, Math.PI, 0);
+            ctx.lineTo(48, 0);
+            ctx.lineTo(-48, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#E6BE68';
+            ctx.beginPath();
+            ctx.arc(0, -122, 9, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+
+            drawNumberPlaque(obj.x, obj.y - 56, obj.num, isHov, 'enamel');
+            break;
+          }
+
+          case 20: { // Brass Horn Conservatory Gramophone
+            drawGroundShadow(obj.x, obj.y + 10, 72, 18);
+            // Mahogany stand & cabinet
+            ctx.fillStyle = '#5E2E1D';
+            ctx.fillRect(obj.x - 42, obj.y - 112, 84, 112);
+            ctx.fillStyle = '#7A3B24';
+            ctx.beginPath();
+            ctx.roundRect(obj.x - 56, obj.y - 162, 112, 56, 8);
+            ctx.fill();
+
+            // Spinning vinyl record
+            ctx.save();
+            ctx.translate(obj.x, obj.y - 166);
+            ctx.fillStyle = '#1A1C20';
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 44, 12, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#C93229';
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 14, 4, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+
+            // Side winding crank
+            ctx.save();
+            ctx.translate(obj.x + 56, obj.y - 134);
+            ctx.rotate(st.crankAngle);
+            ctx.strokeStyle = '#E0B962';
+            ctx.lineWidth = 6;
+            ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(24, 0); ctx.stroke();
+            ctx.fillStyle = '#3B2213';
+            ctx.beginPath(); ctx.arc(26, 0, 7, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+
+            // Gleaming Brass Morning-Glory Horn
+            const hg = ctx.createLinearGradient(obj.x - 75, obj.y - 265, obj.x + 35, obj.y - 180);
+            hg.addColorStop(0, '#F7DA88');
+            hg.addColorStop(0.5, '#D4A13E');
+            hg.addColorStop(1, '#855E19');
+            ctx.fillStyle = hg;
+            ctx.beginPath();
+            ctx.moveTo(obj.x + 28, obj.y - 172);
+            ctx.quadraticCurveTo(obj.x + 12, obj.y - 215, obj.x - 58, obj.y - 268);
+            ctx.lineTo(obj.x - 74, obj.y - 196);
+            ctx.quadraticCurveTo(obj.x + 4, obj.y - 192, obj.x + 28, obj.y - 164);
+            ctx.closePath();
+            ctx.fill();
+
+            // Subtle golden acoustic wave rings
+            st.waves.forEach(w => {
+              ctx.strokeStyle = `rgba(255, 224, 120, ${w.alpha})`;
+              ctx.lineWidth = 3.5;
+              ctx.beginPath();
+              ctx.ellipse(obj.x - 78 + w.x, obj.y - 232, w.r * 0.42, w.r, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            });
+
+            drawNumberPlaque(obj.x, obj.y - 68, obj.num, isHov, 'brass');
+            break;
+          }
+        }
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 10. LARGE, DEPTH-SCALED ARTICULATED HUMAN EXPLORER (~250px TALL)
+      // =========================================================================
+      function drawCharacter() {
+        const c = character;
+        const isWalking = c.mode === 'walk';
+        const isSitting = c.mode === 'sit';
+        const isCrouch = c.mode === 'interact' && c.pose === 'crouch';
+        const isPeek = c.mode === 'interact' && c.pose === 'peek';
+
+        let drawX = c.x;
+        let drawY = c.y;
+
+        if (isSitting && c.activeObj) {
+          drawX = c.activeObj.x;
+          drawY = c.activeObj.y - 42;
+        }
+
+        // Smooth depth scaling: ~0.82 in midground (y=665) -> ~1.06 in foreground (y=870)
+        const depthT = Math.max(0, Math.min(1, (drawY - 660) / 215));
+        const charScale = 0.82 + depthT * 0.24;
+
+        const breath = Math.sin(globalTime * 2.6) * 2.2;
+        const walkBob = isWalking ? Math.abs(Math.sin(c.walkPhase)) * -9 : 0;
+        const crouchDrop = isCrouch ? 46 : 0;
+
+        if (!isSitting) {
+          drawGroundShadow(drawX, drawY + 6, 48 * charScale, 15 * charScale, 0.4);
+        }
+
+        ctx.save();
+        ctx.translate(drawX, drawY + (walkBob + crouchDrop) * charScale);
+        ctx.scale(c.facing * charScale, charScale);
+
+        let lHip = 0, rHip = 0, lKnee = 0, rKnee = 0;
+        let lShoulder = 0.12, rShoulder = -0.12;
+        let torsoLean = 0;
+
+        if (isWalking) {
+          const s = Math.sin(c.walkPhase);
+          lHip = s * 0.52;
+          rHip = -s * 0.52;
+          lKnee = Math.max(0, -s) * 0.56;
+          rKnee = Math.max(0, s) * 0.56;
+          lShoulder = -s * 0.45;
+          rShoulder = s * 0.45;
+          torsoLean = 0.08;
+        } else if (isSitting) {
+          const swing = Math.sin(globalTime * 3.6) * 0.16;
+          lHip = -1.35;
+          rHip = -1.35;
+          lKnee = 1.35 + swing;
+          rKnee = 1.35 - swing;
+          lShoulder = 0.24;
+          rShoulder = -0.14;
+        } else if (c.mode === 'interact') {
+          const p = Math.sin((c.poseTimer / c.poseDuration) * Math.PI);
+          if (c.pose === 'pull') {
+            rShoulder = -1.55 * p - 0.3;
+            lShoulder = -0.85 * p;
+            torsoLean = -0.12 * p;
+          } else if (c.pose === 'heavyPull') {
+            rShoulder = -1.4 * p - 0.35;
+            lShoulder = -1.3 * p - 0.25;
+            torsoLean = -0.22 * p;
+          } else if (c.pose === 'push') {
+            rShoulder = -1.25;
+            lShoulder = -1.1;
+            torsoLean = 0.24;
+          } else if (c.pose === 'crank') {
+            rShoulder = -1.05 + Math.sin(c.poseTimer * 12) * 0.48;
+            torsoLean = 0.12;
+          } else if (c.pose === 'press') {
+            rShoulder = -1.18 * p;
+            torsoLean = 0.1 * p;
+          } else if (c.pose === 'crouch') {
+            lHip = -0.85;
+            rHip = -0.55;
+            lKnee = 1.35;
+            rKnee = 1.1;
+            rShoulder = -0.95;
+            torsoLean = 0.35;
+          } else if (isPeek) {
+            torsoLean = 0.28;
+            rShoulder = -1.15;
+            lShoulder = -0.95;
+          }
+        }
+
+        function drawLeg(hipA, kneeA, col) {
+          ctx.save();
+          ctx.translate(0, -104);
+          ctx.rotate(hipA);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 22;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(0, 52);
+          ctx.stroke();
+
+          ctx.translate(0, 52);
+          ctx.rotate(kneeA);
+          ctx.lineWidth = 19;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(0, 48);
+          ctx.stroke();
+
+          // Leather boot
+          ctx.fillStyle = '#3B2213';
+          ctx.beginPath();
+          ctx.roundRect(-9, 40, 32, 16, 6);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        function drawArm(shA, col) {
+          ctx.save();
+          ctx.translate(0, -178 + breath);
+          ctx.rotate(shA);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 18;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(0, 66);
+          ctx.stroke();
+
+          ctx.fillStyle = '#EBBA94';
+          ctx.beginPath();
+          ctx.arc(0, 72, 9.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Back leg
+        drawLeg(lHip, lKnee, '#2A3642');
+
+        ctx.save();
+        ctx.translate(0, -104);
+        ctx.rotate(torsoLean);
+        ctx.translate(0, 104);
+
+        // Back arm & backpack
+        drawArm(lShoulder, '#8C4D27');
+        ctx.fillStyle = '#6E4C2E';
+        ctx.beginPath();
+        ctx.roundRect(-36, -182 + breath, 26, 62, 9);
+        ctx.fill();
+        ctx.fillStyle = '#D9AE58';
+        ctx.fillRect(-30, -162 + breath, 14, 6);
+
+        ctx.restore();
+
+        // Front leg
+        drawLeg(rHip, rKnee, '#394959');
+
+        // Torso, Flowing Scarf & Head
+        ctx.save();
+        ctx.translate(0, -104);
+        ctx.rotate(torsoLean);
+        ctx.translate(0, 104);
+
+        // Explorer Coat
+        const jg = ctx.createLinearGradient(-22, -190, 24, -100);
+        jg.addColorStop(0, '#CC7B3E');
+        jg.addColorStop(0.55, '#A85C26');
+        jg.addColorStop(1, '#753D17');
+        ctx.fillStyle = jg;
+        ctx.beginPath();
+        ctx.roundRect(-22, -190 + breath, 44, 90, 14);
+        ctx.fill();
+
+        // Flowing Crimson Scarf
+        const scarfWave = Math.sin(globalTime * (isWalking ? 8 : 3)) * (isWalking ? 10 : 4);
+        ctx.fillStyle = '#B8332A';
+        ctx.beginPath();
+        ctx.roundRect(-20, -196 + breath, 40, 16, 7);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-14, -186 + breath);
+        ctx.quadraticCurveTo(-36, -172 + breath + scarfWave, -44, -148 + breath + scarfWave);
+        ctx.lineTo(-28, -144 + breath + scarfWave);
+        ctx.quadraticCurveTo(-22, -166 + breath, -4, -182 + breath);
+        ctx.closePath();
+        ctx.fill();
+
+        // Neck & Head
+        ctx.fillStyle = '#E0AE88';
+        ctx.fillRect(-8, -204 + breath, 16, 14);
+
+        const hg = ctx.createRadialGradient(6, -228 + breath, 5, 0, -222 + breath, 28);
+        hg.addColorStop(0, '#F7CFB0');
+        hg.addColorStop(1, '#D69E76');
+        ctx.fillStyle = hg;
+        ctx.beginPath();
+        ctx.arc(0, -222 + breath, 25, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Layered Hair
+        ctx.fillStyle = '#3B2518';
+        ctx.beginPath();
+        ctx.arc(-3, -228 + breath, 26, Math.PI * 0.85, Math.PI * 2.15);
+        ctx.fill();
+
+        // Blinking Eye
+        ctx.fillStyle = '#221814';
+        if (c.isBlinking) {
+          ctx.fillRect(9, -224 + breath, 7, 2);
+        } else {
+          ctx.beginPath();
+          ctx.arc(12, -224 + breath, 3.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Front arm
+        drawArm(rShoulder, '#BA6B32');
+
+        ctx.restore();
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 11. MAIN RENDER LOOP
+      // =========================================================================
+      function render() {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = '#141114';
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        ctx.save();
+        ctx.translate(worldOffsetX, worldOffsetY);
+        ctx.scale(worldScale, worldScale);
+
+        const extLeft = -worldOffsetX / worldScale - 40;
+        const extRight = VW + worldOffsetX / worldScale + 40;
+
+        if (currentScene === 0) {
+          drawStationBackground(extLeft, extRight);
+        } else {
+          drawConservatoryBackground(extLeft, extRight);
+        }
+
+        // Depth-sort objects and character by Y baseline
+        const objs = getSceneObjects();
+        const drawList = objs.map(o => ({ type: 'obj', y: o.y, data: o }));
+        const charSortY = (character.mode === 'sit' && character.activeObj)
+          ? character.activeObj.y + 1
+          : character.y;
+        drawList.push({ type: 'char', y: charSortY });
+        drawList.sort((a, b) => a.y - b.y);
+
+        for (const item of drawList) {
+          if (item.type === 'char') {
+            drawCharacter();
+          } else if (currentScene === 0) {
+            drawStationObject(item.data);
+          } else {
+            drawConservatoryObject(item.data);
+          }
+        }
+
+        // Floating golden dust / pollen motes
+        ctx.fillStyle = currentScene === 0
+          ? 'rgba(255, 234, 175, 0.45)'
+          : 'rgba(255, 242, 168, 0.58)';
+        for (const m of dustMotes) {
+          ctx.beginPath();
+          ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+
+        if (transitionAlpha > 0) {
+          ctx.fillStyle = `rgba(18, 15, 18, ${transitionAlpha})`;
+          ctx.fillRect(0, 0, viewW, viewH);
+        }
+      }
+
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        updateWorld(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      // =========================================================================
+      // 12. POINTER & TOUCH INPUT
+      // =========================================================================
+      function hitTestObjects(wx, wy) {
+        const objs = getSceneObjects();
+        // Check foreground objects first, then midground
+        const sorted = [...objs].sort((a, b) => b.y - a.y);
+        for (const o of sorted) {
+          const ox = o.x + ((o.id === 4 || o.id === 18) ? o.state.offsetX : 0);
+          const oy = o.y + o.hitOffY;
+          if (
+            wx >= ox - o.hitW * 0.5 &&
+            wx <= ox + o.hitW * 0.5 &&
+            wy >= oy - o.hitH * 0.5 &&
+            wy <= oy + o.hitH * 0.5
+          ) {
+            return o;
+          }
+        }
+        return null;
+      }
+
+      canvas.addEventListener('pointermove', (e) => {
+        const pt = screenToWorld(e.clientX, e.clientY);
+        const hit = hitTestObjects(pt.x, pt.y);
+        hoveredObjId = hit ? hit.id : null;
+        canvas.style.cursor = hit ? 'pointer' : 'default';
+      });
+
+      canvas.addEventListener('pointerdown', (e) => {
+        Sound.unlock();
+        if (transitionTarget !== null) return;
+        const pt = screenToWorld(e.clientX, e.clientY);
+        const hit = hitTestObjects(pt.x, pt.y);
+        if (hit) {
+          commandInteract(hit);
+        } else if (pt.y >= 625) {
+          commandWalkToPoint(pt.x, pt.y);
+        }
+      });
+
+      nextBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        Sound.unlock();
+        if (transitionTarget === null) {
+          transitionTarget = currentScene === 0 ? 1 : 0;
+        }
+      });
+
+      window.onload = () => {
+        resizeCanvas();
+        lastTime = performance.now();
+        requestAnimationFrame(loop);
+      };
+    })();
+  </script>
+</body>
+</html>
