@@ -1,0 +1,2128 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Портовий Кран: Числовий Струп</title>
+    <style>
+        /* =====================================================================
+           МОРСЬКА ТА ІНДУСТРІАЛЬНА ПАЛІТРА (ЖОДНИХ ПРОСТИХ БІЛИХ ПРЯМОКУТНИКІВ)
+           ===================================================================== */
+        :root {
+            --navy-deep: #0b2239;
+            --navy-mid: #13385c;
+            --steel-dark: #1e2d3d;
+            --steel-light: #354f6b;
+            --brass-gold: #f5b027;
+            --brass-dark: #b8780a;
+            --wood-warm: #7a4923;
+            --wood-dark: #4e2d14;
+            --rust-red: #d94136;
+            --sea-teal: #17899b;
+            --cream-ink: #fdf6e3;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            font-family: 'Trebuchet MS', 'Segoe UI', system-ui, -apple-system, sans-serif;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: var(--navy-deep);
+            color: var(--cream-ink);
+        }
+
+        #app {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        #gameCanvas {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            z-index: 1;
+            cursor: pointer;
+        }
+
+        /* Верхня панель керування з металевим заклепуваним стилем */
+        .top-hud-bar {
+            position: absolute;
+            top: 12px;
+            left: 14px;
+            right: 14px;
+            z-index: 20;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            pointer-events: none;
+            gap: 10px;
+        }
+
+        .hud-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            pointer-events: auto;
+        }
+
+        .rivet-btn {
+            position: relative;
+            background: linear-gradient(180deg, #2d4a68 0%, #182b3f 100%);
+            border: 3px solid var(--brass-gold);
+            border-radius: 14px;
+            padding: 8px 16px;
+            color: var(--cream-ink);
+            font-size: 15px;
+            font-weight: 900;
+            letter-spacing: 0.6px;
+            text-transform: uppercase;
+            cursor: pointer;
+            box-shadow: 0 5px 0 #0a1520, 0 8px 16px rgba(0, 0, 0, 0.45), inset 0 2px 3px rgba(255, 255, 255, 0.2);
+            transition: transform 0.1s ease, filter 0.12s ease;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+        }
+
+        .rivet-btn:hover {
+            filter: brightness(1.12);
+            transform: translateY(-2px);
+        }
+
+        .rivet-btn:active {
+            transform: translateY(3px);
+            box-shadow: 0 2px 0 #0a1520, 0 4px 8px rgba(0, 0, 0, 0.45);
+        }
+
+        .rivet-btn.accent-skip {
+            background: linear-gradient(180deg, #e88d1a 0%, #b56107 100%);
+            border-color: #ffe082;
+            color: #fffdf5;
+        }
+
+        .rivet-btn.sound-off {
+            border-color: #78909c;
+            opacity: 0.85;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        /* =====================================================================
+           СТАРТОВЕ МЕНЮ ВИБОРУ КЛАСУ (СТИЛЬ ПОРТОВОЇ ДИСПЕТЧЕРСЬКОЇ)
+           ===================================================================== */
+        #menuOverlay {
+            position: absolute;
+            inset: 0;
+            z-index: 15;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 58px 18px 18px;
+            background: radial-gradient(circle at 50% 45%, rgba(11, 34, 57, 0.35), rgba(7, 20, 36, 0.78));
+            backdrop-filter: blur(3px);
+        }
+
+        .dispatch-board {
+            position: relative;
+            width: 100%;
+            max-width: 960px;
+            max-height: 88vh;
+            overflow-y: auto;
+            background: linear-gradient(165deg, #1a3552 0%, #0f2338 55%, #162e47 100%);
+            border: 4px solid var(--brass-gold);
+            border-radius: 26px;
+            padding: 24px 28px;
+            box-shadow:
+                0 22px 50px rgba(0, 0, 0, 0.65),
+                inset 0 0 0 3px #0c1b2b,
+                inset 0 3px 12px rgba(255, 224, 130, 0.2);
+        }
+
+        /* Декоративні металеві заклепки на кутах панелі */
+        .dispatch-board::before,
+        .dispatch-board::after {
+            content: '';
+            position: absolute;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 35% 35%, #ffe082, #8c5806);
+            top: 12px;
+            box-shadow: 0 2px 3px rgba(0,0,0,0.6);
+        }
+        .dispatch-board::before { left: 12px; }
+        .dispatch-board::after { right: 12px; }
+
+        .menu-header {
+            text-align: center;
+            margin-bottom: 18px;
+        }
+
+        .port-title {
+            font-size: clamp(24px, 3.8vw, 38px);
+            font-weight: 900;
+            color: #ffd54f;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            text-shadow: 0 3px 0 #5c3800, 0 6px 14px rgba(0, 0, 0, 0.6);
+        }
+
+        .port-subtitle {
+            margin-top: 6px;
+            font-size: clamp(14px, 1.9vw, 17px);
+            color: #b3e5fc;
+            font-weight: 700;
+        }
+
+        .grades-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 16px;
+        }
+
+        @media (max-width: 720px) {
+            .grades-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .grade-card {
+            position: relative;
+            text-align: left;
+            border-radius: 20px;
+            padding: 16px 18px;
+            cursor: pointer;
+            border: 3px solid rgba(255, 224, 130, 0.65);
+            color: #fffdf7;
+            box-shadow: 0 7px 0 rgba(6, 15, 26, 0.8), 0 12px 24px rgba(0, 0, 0, 0.45);
+            transition: transform 0.13s ease, border-color 0.15s ease, filter 0.15s ease;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            overflow: hidden;
+        }
+
+        .grade-card::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 90px;
+            height: 100%;
+            background: repeating-linear-gradient(
+                -45deg,
+                rgba(255, 255, 255, 0.05),
+                rgba(255, 255, 255, 0.05) 8px,
+                transparent 8px,
+                transparent 16px
+            );
+            pointer-events: none;
+        }
+
+        .grade-card:hover {
+            transform: translateY(-4px);
+            border-color: #ffe082;
+            filter: brightness(1.08);
+        }
+
+        .grade-card:active {
+            transform: translateY(3px);
+            box-shadow: 0 3px 0 rgba(6, 15, 26, 0.8);
+        }
+
+        .g-card-1 { background: linear-gradient(135deg, #1b6b52 0%, #0f4535 100%); }
+        .g-card-2 { background: linear-gradient(135deg, #166088 0%, #0d3b56 100%); }
+        .g-card-3 { background: linear-gradient(135deg, #b85d19 0%, #73360a 100%); }
+        .g-card-4 { background: linear-gradient(135deg, #992938 0%, #5c131e 100%); }
+
+        .grade-card-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .grade-name {
+            font-size: 21px;
+            font-weight: 900;
+            color: #ffe082;
+            text-shadow: 0 2px 3px rgba(0, 0, 0, 0.5);
+        }
+
+        .grade-tag {
+            background: rgba(11, 26, 42, 0.65);
+            border: 1.5px solid rgba(255, 224, 130, 0.5);
+            padding: 3px 10px;
+            border-radius: 10px;
+            font-size: 12px;
+            font-weight: 800;
+            color: #e0f7fa;
+            letter-spacing: 0.4px;
+        }
+
+        .grade-rule-preview {
+            font-size: 14px;
+            line-height: 1.4;
+            color: #f1f8ff;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+<div id="app">
+    <!-- Повноекранне векторне полотно порту -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Верхня панель керування -->
+    <div class="top-hud-bar">
+        <div class="hud-group">
+            <button id="btnMenu" class="rivet-btn hidden"></button>
+            <button id="btnLang" class="rivet-btn">укр</button>
+            <button id="btnSound" class="rivet-btn" aria-label="Sound">
+                <svg id="iconSoundSvg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"></polygon>
+                    <path id="soundWave1" d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                    <path id="soundWave2" d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+            </button>
+        </div>
+
+        <div class="hud-group">
+            <button id="btnSkip" class="rivet-btn accent-skip hidden"></button>
+        </div>
+    </div>
+
+    <!-- Стартове меню вибору класу -->
+    <div id="menuOverlay">
+        <div class="dispatch-board">
+            <div class="menu-header">
+                <h1 id="uiGameTitle" class="port-title"></h1>
+                <p id="uiGameSubtitle" class="port-subtitle"></p>
+            </div>
+
+            <div class="grades-grid">
+                <button class="grade-card g-card-1" data-grade="1">
+                    <div class="grade-card-head">
+                        <span id="g1Name" class="grade-name"></span>
+                        <span id="g1Tag" class="grade-tag"></span>
+                    </div>
+                    <div id="g1Desc" class="grade-rule-preview"></div>
+                </button>
+
+                <button class="grade-card g-card-2" data-grade="2">
+                    <div class="grade-card-head">
+                        <span id="g2Name" class="grade-name"></span>
+                        <span id="g2Tag" class="grade-tag"></span>
+                    </div>
+                    <div id="g2Desc" class="grade-rule-preview"></div>
+                </button>
+
+                <button class="grade-card g-card-3" data-grade="3">
+                    <div class="grade-card-head">
+                        <span id="g3Name" class="grade-name"></span>
+                        <span id="g3Tag" class="grade-tag"></span>
+                    </div>
+                    <div id="g3Desc" class="grade-rule-preview"></div>
+                </button>
+
+                <button class="grade-card g-card-4" data-grade="4">
+                    <div class="grade-card-head">
+                        <span id="g4Name" class="grade-name"></span>
+                        <span id="g4Tag" class="grade-tag"></span>
+                    </div>
+                    <div id="g4Desc" class="grade-rule-preview"></div>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+/**
+ * ============================================================================
+ * ПОРТОВИЙ КРАН: ЧИСЛОВИЙ СТРУП (Numerical Stroop Test)
+ * Герой: Портовий кранівник Бобер Богдан
+ * Сюжет: Балансування та завантаження морських контейнерів на вантажні судна
+ *        шляхом порівняння математичного значення числа та фізичного розміру цифри.
+ *
+ * СУВОРІ ПРАВИЛА ПРОЄКТУВАННЯ:
+ * 1. Жодного емодзі у коді та графіці — 100% процедурна векторна графіка Canvas.
+ * 2. Жодної механіки пам'яті — усі поточні правила, режим та умови виключення
+ *    постійно перед очима гравця на сигнальному табло крана.
+ * 3. Нескінченний генератор рейсів (судно заповнюється, дає гудок, відпливає,
+ *    і прибуває наступний корабель).
+ * ============================================================================
+ */
+(function() {
+    'use strict';
+
+    /* ------------------------------------------------------------------------
+     * 1. ДВОМОВНИЙ СЛОВНИК (УКРАЇНСЬКА / РОСІЙСЬКА)
+     * ------------------------------------------------------------------------ */
+    const TEXTS = {
+        ua: {
+            toggleLang: 'укр',
+            menuBtn: 'Класи',
+            skipBtn: 'далі',
+            title: 'Портовий Кран: Числовий Струп',
+            subtitle: 'Допоможи кранівнику Бобру Богдану завантажити судно без крену!',
+            grades: {
+                1: {
+                    name: '1 клас',
+                    tag: '2 контейнери • Спокійно',
+                    desc: 'Великі контрастні цифри. Одне чітке правило на табло: обирай БІЛЬШЕ число або БІЛЬШИЙ розмір.'
+                },
+                2: {
+                    name: '2 клас',
+                    tag: '2–3 контейнери • Зміна маяка',
+                    desc: 'Регулярне перемикання між двома маяками крана: МАТЕМАТИЧНЕ ЗНАЧЕННЯ або ФІЗИЧНИЙ РОЗМІР.'
+                },
+                3: {
+                    name: '3 клас',
+                    tag: '3 контейнери • Конфлікт Струпа',
+                    desc: 'Швидка зміна маяків та сильні пастки: крихітна цифра 9 проти велетенської цифри 2 + чайки!'
+                },
+                4: {
+                    name: '4 клас',
+                    tag: '4 контейнери • Реверс і фільтр',
+                    desc: 'Подвійні умови: червоний маяк НАВПАКИ! та фільтр ОКРІМ ЧЕРВОНИХ контейнерів на борту.'
+                }
+            },
+            hud: {
+                shipCounter: 'СУДНО',
+                loaded: 'ВАНТАЖ',
+                modeValue: 'МАТЕМАТИЧНЕ ЗНАЧЕННЯ',
+                modeSize: 'ФІЗИЧНИЙ РОЗМІР ЦИФРИ',
+                askValueMax: 'ДЕ ЧИСЛО БІЛЬШЕ?',
+                askValueMin: 'ДЕ ЧИСЛО МЕНШЕ? (НАВПАКИ!)',
+                askSizeMax: 'ДЕ РОЗМІР БІЛЬШИЙ?',
+                askSizeMin: 'ДЕ РОЗМІР МЕНШИЙ? (НАВПАКИ!)',
+                reverseBadge: 'НАВПАКИ!',
+                excludeRedBadge: 'ОКРІМ ЧЕРВОНИХ!',
+                hintValue: 'Орієнтир: значення числа',
+                hintSize: 'Орієнтир: висота цифри',
+                keyHint: 'Клік або клавіші 1–4'
+            }
+        },
+        ru: {
+            toggleLang: 'рус',
+            menuBtn: 'Классы',
+            skipBtn: 'далее',
+            title: 'Портовый Кран: Числовой Струп',
+            subtitle: 'Помоги крановщику Бобру Богдану загрузить судно без крена!',
+            grades: {
+                1: {
+                    name: '1 класс',
+                    tag: '2 контейнера • Спокойно',
+                    desc: 'Крупные контрастные цифры. Одно чёткое правило на табло: выбирай БОЛЬШЕЕ число или БОЛЬШИЙ размер.'
+                },
+                2: {
+                    name: '2 класс',
+                    tag: '2–3 контейнера • Смена маяка',
+                    desc: 'Регулярное переключение между двумя маяками крана: МАТЕМАТИЧЕСКОЕ ЗНАЧЕНИЕ или ФИЗИЧЕСКИЙ РАЗМЕР.'
+                },
+                3: {
+                    name: '3 класс',
+                    tag: '3 контейнера • Конфликт Струпа',
+                    desc: 'Быстрая смена маяков и сильные ловушки: крошечная цифра 9 против гигантской цифры 2 + чайки!'
+                },
+                4: {
+                    name: '4 класс',
+                    tag: '4 контейнера • Реверс и фильтр',
+                    desc: 'Двойные условия: красный маяк НАОБОРОТ! и фильтр КРОМЕ КРАСНЫХ контейнеров на борту.'
+                }
+            },
+            hud: {
+                shipCounter: 'СУДНО',
+                loaded: 'ГРУЗ',
+                modeValue: 'МАТЕМАТИЧЕСКОЕ ЗНАЧЕНИЕ',
+                modeSize: 'ФИЗИЧЕСКИЙ РАЗМЕР ЦИФРЫ',
+                askValueMax: 'ГДЕ ЧИСЛО БОЛЬШЕ?',
+                askValueMin: 'ГДЕ ЧИСЛО МЕНЬШЕ? (НАОБОРОТ!)',
+                askSizeMax: 'ГДЕ РАЗМЕР БОЛЬШЕ?',
+                askSizeMin: 'ГДЕ РАЗМЕР МЕНЬШЕ? (НАОБОРОТ!)',
+                reverseBadge: 'НАОБОРОТ!',
+                excludeRedBadge: 'КРОМЕ КРАСНЫХ!',
+                hintValue: 'Ориентир: значение числа',
+                hintSize: 'Ориентир: высота цифры',
+                keyHint: 'Клик или клавиши 1–4'
+            }
+        }
+    };
+
+    /* ------------------------------------------------------------------------
+     * 2. СИНТЕЗАТОР ЗВУКІВ ПОРТУ (Web Audio API)
+     * ------------------------------------------------------------------------ */
+    class PortAudio {
+        constructor() {
+            this.ctx = null;
+            this.muted = false;
+        }
+
+        ensureContext() {
+            if (!this.ctx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) this.ctx = new AudioCtx();
+            }
+            if (this.ctx && this.ctx.state === 'suspended') {
+                this.ctx.resume();
+            }
+        }
+
+        toggleMute() {
+            this.muted = !this.muted;
+            return this.muted;
+        }
+
+        // Робота лебідки крана + приємний дзвін при вірному виборі
+        playCraneLoadSuccess() {
+            if (this.muted) return;
+            this.ensureContext();
+            if (!this.ctx) return;
+
+            const now = this.ctx.currentTime;
+
+            // 1. Механічний підйом лебідки
+            const hoist = this.ctx.createOscillator();
+            const hoistGain = this.ctx.createGain();
+            hoist.type = 'sawtooth';
+            hoist.frequency.setValueAtTime(140, now);
+            hoist.frequency.linearRampToValueAtTime(290, now + 0.16);
+            hoistGain.gain.setValueAtTime(0.06, now);
+            hoistGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+            hoist.connect(hoistGain);
+            hoistGain.connect(this.ctx.destination);
+            hoist.start(now);
+            hoist.stop(now + 0.19);
+
+            // 2. Металевий стукіт постановки контейнера на палубу
+            const thud = this.ctx.createOscillator();
+            const thudGain = this.ctx.createGain();
+            thud.type = 'triangle';
+            thud.frequency.setValueAtTime(125, now + 0.16);
+            thud.frequency.exponentialRampToValueAtTime(48, now + 0.30);
+            thudGain.gain.setValueAtTime(0.22, now + 0.16);
+            thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+            thud.connect(thudGain);
+            thudGain.connect(this.ctx.destination);
+            thud.start(now + 0.16);
+            thud.stop(now + 0.33);
+
+            // 3. Яскравий переможний акорд
+            [523.25, 659.25, 783.99].forEach((freq, idx) => {
+                const bell = this.ctx.createOscillator();
+                const bellGain = this.ctx.createGain();
+                bell.type = 'sine';
+                bell.frequency.setValueAtTime(freq, now + 0.18 + idx * 0.045);
+                bellGain.gain.setValueAtTime(0.11, now + 0.18 + idx * 0.045);
+                bellGain.gain.exponentialRampToValueAtTime(0.001, now + 0.48 + idx * 0.045);
+                bell.connect(bellGain);
+                bellGain.connect(this.ctx.destination);
+                bell.start(now + 0.18 + idx * 0.045);
+                bell.stop(now + 0.50 + idx * 0.045);
+            });
+        }
+
+        // Кумедний пружинний «боїнг» + крик чайки при помилці
+        playPlayfulWobble() {
+            if (this.muted) return;
+            this.ensureContext();
+            if (!this.ctx) return;
+
+            const now = this.ctx.currentTime;
+
+            // Пружинний звук крену
+            const boing = this.ctx.createOscillator();
+            const boingGain = this.ctx.createGain();
+            boing.type = 'sine';
+            boing.frequency.setValueAtTime(220, now);
+            boing.frequency.exponentialRampToValueAtTime(110, now + 0.12);
+            boing.frequency.exponentialRampToValueAtTime(250, now + 0.25);
+            boing.frequency.exponentialRampToValueAtTime(95, now + 0.42);
+            boingGain.gain.setValueAtTime(0.2, now);
+            boingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+            boing.connect(boingGain);
+            boingGain.connect(this.ctx.destination);
+            boing.start(now);
+            boing.stop(now + 0.45);
+
+            // Здивоване «кья-кья» чайки
+            [0.08, 0.22].forEach((offset) => {
+                const gull = this.ctx.createOscillator();
+                const gullGain = this.ctx.createGain();
+                gull.type = 'triangle';
+                gull.frequency.setValueAtTime(980, now + offset);
+                gull.frequency.exponentialRampToValueAtTime(640, now + offset + 0.11);
+                gullGain.gain.setValueAtTime(0.08, now + offset);
+                gullGain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.12);
+                gull.connect(gullGain);
+                gullGain.connect(this.ctx.destination);
+                gull.start(now + offset);
+                gull.stop(now + offset + 0.13);
+            });
+        }
+
+        // Сигнал перемикання маяка правил
+        playRuleSwitchBeacon() {
+            if (this.muted) return;
+            this.ensureContext();
+            if (!this.ctx) return;
+
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(587.33, now);
+            osc.frequency.setValueAtTime(880, now + 0.09);
+            gain.gain.setValueAtTime(0.12, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.25);
+        }
+
+        // Глибокий портовий гудок корабля при повному завантаженні
+        playShipDepartureHorn() {
+            if (this.muted) return;
+            this.ensureContext();
+            if (!this.ctx) return;
+
+            const now = this.ctx.currentTime;
+            [110, 138.59, 164.81].forEach((freq) => {
+                const horn = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                horn.type = 'sawtooth';
+                horn.frequency.setValueAtTime(freq, now);
+                horn.frequency.linearRampToValueAtTime(freq * 0.97, now + 0.75);
+
+                // Фільтр низьких частот для оксамитового гудка
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(420, now);
+
+                gain.gain.setValueAtTime(0.01, now);
+                gain.gain.linearRampToValueAtTime(0.09, now + 0.08);
+                gain.gain.setValueAtTime(0.085, now + 0.55);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+
+                horn.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+                horn.start(now);
+                horn.stop(now + 0.88);
+            });
+        }
+    }
+
+    const audio = new PortAudio();
+
+    /* ------------------------------------------------------------------------
+     * 3. КОНФІГУРАЦІЯ 4 КЛАСІВ ТА ПАЛІТРА КОНТЕЙНЕРІВ
+     * ------------------------------------------------------------------------ */
+    const CONTAINER_THEMES = {
+        BLUE: {
+            bodyTop: '#247ba0',
+            bodyBot: '#134b63',
+            stripe: '#50b2c0',
+            border: '#8ce0ec',
+            badge: '#0b2d3d'
+        },
+        GREEN: {
+            bodyTop: '#2d8a68',
+            bodyBot: '#18523d',
+            stripe: '#52b788',
+            border: '#95d5b2',
+            badge: '#0e3325'
+        },
+        GOLD: {
+            bodyTop: '#d98a1c',
+            bodyBot: '#8f5507',
+            stripe: '#f5b027',
+            border: '#ffe082',
+            badge: '#4a2a02'
+        },
+        RED: {
+            bodyTop: '#c9382e',
+            bodyBot: '#7d1b14',
+            stripe: '#ef5350',
+            border: '#ffcdd2',
+            badge: '#470c08'
+        }
+    };
+
+    const GRADE_RULES = {
+        1: {
+            containerCounts: [2],
+            allowSizeMode: true,
+            switchMode: 'FIXED_PER_SHIP', // Одне правило на весь рейс корабля
+            conflictChance: 0.25,         // Переважно узгоджені або легкі пари
+            reverseChance: 0.0,
+            excludeRedChance: 0.0,
+            shipCapacity: 4,
+            gullCount: 1,
+            waveSpeed: 1.0
+        },
+        2: {
+            containerCounts: [2, 3],
+            allowSizeMode: true,
+            switchMode: 'EVERY_TWO',      // Регулярне перемикання кожні 2 контейнери
+            conflictChance: 0.65,
+            reverseChance: 0.0,
+            excludeRedChance: 0.0,
+            shipCapacity: 5,
+            gullCount: 2,
+            waveSpeed: 1.35
+        },
+        3: {
+            containerCounts: [3],
+            allowSizeMode: true,
+            switchMode: 'SUDDEN',         // Раптова зміна правил
+            conflictChance: 0.92,         // Сильні Струп-конфлікти (мала 9 vs гігантська 2)
+            reverseChance: 0.0,
+            excludeRedChance: 0.0,
+            shipCapacity: 6,
+            gullCount: 4,
+            waveSpeed: 1.85
+        },
+        4: {
+            containerCounts: [4],
+            allowSizeMode: true,
+            switchMode: 'SUDDEN',
+            conflictChance: 1.0,          // Постійний конфлікт значення і розміру
+            reverseChance: 0.45,          // Інверсія НАВПАКИ! на льоту
+            excludeRedChance: 0.45,       // Подвійна умова: ОКРІМ ЧЕРВОНИХ!
+            shipCapacity: 6,
+            gullCount: 6,
+            waveSpeed: 2.3
+        }
+    };
+
+    /* ------------------------------------------------------------------------
+     * 4. СТАН ГРИ ТА ФІЗИЧНІ ОБ'ЄКТИ ПОРТУ
+     * ------------------------------------------------------------------------ */
+    const state = {
+        lang: 'ua',
+        screen: 'MENU', // MENU | PLAYING
+        grade: 1,
+        shipNumber: 1,
+        cargoCount: 0,
+        shipCapacity: 4,
+        totalSolved: 0,
+        roundsOnShip: 0,
+
+        // Поточні правила завдання (постійно відображаються на табло крана)
+        criterion: 'VALUE',   // 'VALUE' (математичне значення) | 'SIZE' (фізичний розмір)
+        isReverse: false,     // false (БІЛЬШИЙ) | true (МЕНШИЙ / НАВПАКИ!)
+        excludeRed: false,    // true -> ігнорувати червоні контейнери (4 клас)
+
+        containers: [],       // Масив об'єктів контейнерів на причалі
+        correctIndex: 0,
+        hintIndex: -1,        // Підсвічується при дружній підказці після помилки
+        hoveredIndex: -1,
+        transitionLock: false
+    };
+
+    const scene = {
+        w: window.innerWidth,
+        h: window.innerHeight,
+        time: 0,
+        ship: {
+            x: 0,
+            targetX: 0,
+            tilt: 0,
+            tiltVel: 0,
+            bobPhase: 0,
+            stackedColors: [],
+            departing: false,
+            arriving: false
+        },
+        crane: {
+            trolleyX: 0,
+            targetTrolleyX: 0,
+            cableLen: 60,
+            carryingContainer: null, // Анімація перенесення контейнера на корабель
+            carryProgress: 0,
+            beaconPulse: 0
+        },
+        beaver: {
+            mood: 'HAPPY', // HAPPY | CHEER | SURPRISED
+            moodTimer: 0,
+            wavePhase: 0
+        },
+        seagulls: [],
+        particles: [],
+        splashes: [],
+        clouds: []
+    };
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        scene.w = window.innerWidth;
+        scene.h = window.innerHeight;
+        canvas.width = scene.w * dpr;
+        canvas.height = scene.h * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Оновлюємо позиції судна та контейнерів при зміні розміру екрана
+        const shipBaseX = scene.w * 0.77;
+        if (!scene.ship.departing && !scene.ship.arriving) {
+            scene.ship.x = shipBaseX;
+            scene.ship.targetX = shipBaseX;
+        }
+        layoutContainers();
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+
+    // Ініціалізація фонових хмар та чайок
+    function initEnvironment() {
+        scene.clouds = [];
+        for (let i = 0; i < 5; i++) {
+            scene.clouds.push({
+                x: (scene.w / 4) * i,
+                y: 65 + (i % 3) * 38,
+                scale: 0.7 + (i % 3) * 0.25,
+                speed: 10 + (i % 3) * 6
+            });
+        }
+        spawnSeagulls(2);
+    }
+
+    function spawnSeagulls(count) {
+        scene.seagulls = [];
+        for (let i = 0; i < count; i++) {
+            scene.seagulls.push({
+                x: Math.random() * scene.w,
+                y: 90 + Math.random() * (scene.h * 0.28),
+                vx: (i % 2 === 0 ? 1 : -1) * (45 + Math.random() * 55),
+                flapPhase: Math.random() * Math.PI * 2,
+                scale: 0.75 + Math.random() * 0.4,
+                startledTimer: 0
+            });
+        }
+    }
+
+    /* ------------------------------------------------------------------------
+     * 5. ГЕНЕРАТОР ЗАВДАНЬ ЧИСЛОВОГО ТЕСТУ СТРУПА
+     * ------------------------------------------------------------------------ */
+    function randInt(min, max) {
+        return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
+    function shuffle(arr) {
+        const copy = arr.slice();
+        for (let i = copy.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [copy[i], copy[j]] = [copy[j], copy[i]];
+        }
+        return copy;
+    }
+
+    function startGame(grade) {
+        audio.ensureContext();
+        const rules = GRADE_RULES[grade];
+
+        state.grade = grade;
+        state.shipNumber = 1;
+        state.cargoCount = 0;
+        state.shipCapacity = rules.shipCapacity;
+        state.totalSolved = 0;
+        state.roundsOnShip = 0;
+        state.criterion = 'VALUE';
+        state.isReverse = false;
+        state.excludeRed = false;
+        state.transitionLock = false;
+
+        scene.ship.stackedColors = [];
+        scene.ship.tilt = 0;
+        scene.ship.tiltVel = 0;
+        scene.ship.departing = false;
+        scene.ship.arriving = false;
+        scene.ship.x = scene.w * 0.77;
+        scene.ship.targetX = scene.w * 0.77;
+
+        spawnSeagulls(rules.gullCount);
+        setScreen('PLAYING');
+        generateRound(true);
+    }
+
+    function setScreen(scr) {
+        state.screen = scr;
+        const isPlaying = scr === 'PLAYING';
+        document.getElementById('menuOverlay').classList.toggle('hidden', isPlaying);
+        document.getElementById('btnMenu').classList.toggle('hidden', !isPlaying);
+        document.getElementById('btnSkip').classList.toggle('hidden', !isPlaying);
+    }
+
+    function generateRound(isFirstRound = false) {
+        const rules = GRADE_RULES[state.grade];
+        state.hintIndex = -1;
+        state.hoveredIndex = -1;
+
+        const prevCrit = state.criterion;
+        const prevRev = state.isReverse;
+
+        // 1. Визначення правила порівняння: МАТЕМАТИЧНЕ ЗНАЧЕННЯ чи ФІЗИЧНИЙ РОЗМІР
+        if (rules.switchMode === 'FIXED_PER_SHIP') {
+            if (isFirstRound) {
+                state.criterion = Math.random() < 0.5 ? 'VALUE' : 'SIZE';
+            }
+        } else if (rules.switchMode === 'EVERY_TWO') {
+            if (!isFirstRound && state.roundsOnShip % 2 === 0) {
+                state.criterion = state.criterion === 'VALUE' ? 'SIZE' : 'VALUE';
+            }
+        } else {
+            // 3 та 4 класи: раптове перемикання
+            if (!isFirstRound && Math.random() < 0.55) {
+                state.criterion = state.criterion === 'VALUE' ? 'SIZE' : 'VALUE';
+            }
+        }
+
+        // 2. Для 4 класу — інверсія НАВПАКИ! та фільтр ОКРІМ ЧЕРВОНИХ!
+        state.isReverse = rules.reverseChance > 0 && Math.random() < rules.reverseChance;
+        state.excludeRed = rules.excludeRedChance > 0 && Math.random() < rules.excludeRedChance;
+
+        if (!isFirstRound && (prevCrit !== state.criterion || prevRev !== state.isReverse)) {
+            audio.playRuleSwitchBeacon();
+            scene.crane.beaconPulse = 1.0;
+        }
+
+        // 3. Кількість контейнерів у раунді
+        const count = rules.containerCounts[Math.floor(Math.random() * rules.containerCounts.length)];
+
+        // 4. Генерація унікальних чисел та унікальних фізичних розмірів шрифту
+        const numPool = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9]).slice(0, count).sort((a, b) => a - b);
+
+        // Фізичні розміри шрифту (px) з помітним контрастом
+        const sizePresets = {
+            2: [34, 84],
+            3: [30, 56, 86],
+            4: [28, 46, 66, 88]
+        };
+        const sizesAsc = sizePresets[count];
+
+        // Призначаємо кожному числу фізичний розмір (узгоджений або конфліктний Струп)
+        const isConflict = Math.random() < rules.conflictChance;
+        let assignedSizes;
+
+        if (isConflict) {
+            // Інвертований порядок: найменше число отримує гігантський шрифт, найбільше — крихітний!
+            assignedSizes = sizesAsc.slice().reverse();
+            if (count >= 3 && Math.random() < 0.45) {
+                // Додаткове перемішування середніх елементів при збереженні крайнього конфлікту
+                const mid = assignedSizes.slice(1, -1).reverse();
+                assignedSizes = [assignedSizes[0], ...mid, assignedSizes[assignedSizes.length - 1]];
+            }
+        } else {
+            // Узгоджений варіант (більше число = більший розмір)
+            assignedSizes = sizesAsc.slice();
+        }
+
+        // 5. Призначаємо кольори контейнерів
+        const safeColors = ['BLUE', 'GREEN', 'GOLD'];
+        let colors = [];
+        if (state.excludeRed) {
+            // 1 або 2 контейнери робимо червоними-пастками, решту — безпечними
+            const redCount = count === 4 ? (Math.random() < 0.5 ? 1 : 2) : 1;
+            for (let i = 0; i < redCount; i++) colors.push('RED');
+            while (colors.length < count) {
+                colors.push(safeColors[colors.length % safeColors.length]);
+            }
+            colors = shuffle(colors);
+        } else {
+            const allPalette = ['BLUE', 'GREEN', 'GOLD', 'RED'];
+            colors = shuffle(allPalette).slice(0, count);
+        }
+
+        // Збираємо масив кандидатів та перемішуємо позиції на причалі
+        let items = numPool.map((val, idx) => ({
+            value: val,
+            fontSize: assignedSizes[idx],
+            colorKey: colors[idx],
+            x: 0,
+            y: 0,
+            w: 110,
+            h: 120,
+            swayPhase: Math.random() * Math.PI * 2,
+            shakeTimer: 0,
+            scalePop: 1
+        }));
+        items = shuffle(items);
+
+        // 6. Визначаємо єдиний правильний контейнер згідно з усіма видимими правилами
+        let validIndices = items.map((_, i) => i);
+        if (state.excludeRed) {
+            validIndices = validIndices.filter(i => items[i].colorKey !== 'RED');
+        }
+
+        let bestIdx = validIndices[0];
+        for (let i = 1; i < validIndices.length; i++) {
+            const idx = validIndices[i];
+            const cand = items[idx];
+            const best = items[bestIdx];
+
+            const candMetric = state.criterion === 'VALUE' ? cand.value : cand.fontSize;
+            const bestMetric = state.criterion === 'VALUE' ? best.value : best.fontSize;
+
+            if (!state.isReverse) {
+                if (candMetric > bestMetric) bestIdx = idx;
+            } else {
+                if (candMetric < bestMetric) bestIdx = idx;
+            }
+        }
+
+        state.containers = items;
+        state.correctIndex = bestIdx;
+        layoutContainers();
+
+        // Наводимо візок крана над групою контейнерів
+        if (items.length > 0) {
+            const centerX = (items[0].x + items[items.length - 1].x + items[items.length - 1].w) / 2;
+            scene.crane.targetTrolleyX = centerX;
+        }
+    }
+
+    function layoutContainers() {
+        const count = state.containers.length;
+        if (!count) return;
+
+        // Зона причалу займає ліві 56% екрана
+        const dockLeft = Math.max(24, scene.w * 0.04);
+        const dockRight = scene.w * 0.54;
+        const dockWidth = Math.max(260, dockRight - dockLeft);
+        const dockDeckY = scene.h * 0.77;
+
+        const gap = Math.min(22, dockWidth * 0.04);
+        const cardW = Math.min(138, Math.floor((dockWidth - gap * (count - 1)) / count));
+        const cardH = Math.min(156, Math.max(118, scene.h * 0.21));
+
+        const totalRowW = count * cardW + (count - 1) * gap;
+        const startX = dockLeft + (dockWidth - totalRowW) / 2;
+
+        state.containers.forEach((c, idx) => {
+            c.w = cardW;
+            c.h = cardH;
+            c.x = startX + idx * (cardW + gap);
+            c.y = dockDeckY - cardH - 8;
+        });
+    }
+
+    /* ------------------------------------------------------------------------
+     * 6. ОБРОБКА ВИБОРУ КОНТЕЙНЕРА (КЛІК, ТАЧ, КЛАВІАТУРА)
+     * ------------------------------------------------------------------------ */
+    function selectContainer(index) {
+        if (state.screen !== 'PLAYING' || state.transitionLock) return;
+        if (index < 0 || index >= state.containers.length) return;
+
+        const chosen = state.containers[index];
+
+        if (index === state.correctIndex) {
+            // ВЛУЧНИЙ ВИБІР! Кран підхоплює контейнер і завантажує на судно
+            state.transitionLock = true;
+            state.totalSolved++;
+            state.roundsOnShip++;
+            audio.playCraneLoadSuccess();
+
+            scene.beaver.mood = 'CHEER';
+            scene.beaver.moodTimer = 1.1;
+
+            // Запускаємо анімацію перенесення контейнера краном
+            scene.crane.targetTrolleyX = chosen.x + chosen.w / 2;
+            scene.crane.carryingContainer = {
+                startX: chosen.x + chosen.w / 2,
+                startY: chosen.y + chosen.h / 2,
+                colorKey: chosen.colorKey,
+                value: chosen.value,
+                progress: 0
+            };
+
+            // Прибираємо обраний контейнер із причалу
+            state.containers.splice(index, 1);
+
+            // Ефект конфетті-іскор біля крана
+            emitCelebrationSparks(chosen.x + chosen.w / 2, chosen.y);
+
+            setTimeout(() => {
+                // Контейнер стає на палубу корабля
+                scene.ship.stackedColors.push(chosen.colorKey);
+                scene.ship.tiltVel = (scene.ship.stackedColors.length % 2 === 0 ? 1 : -1) * 0.04;
+                state.cargoCount++;
+                scene.crane.carryingContainer = null;
+
+                if (state.cargoCount >= state.shipCapacity) {
+                    // Корабель повністю завантажено! Дає гудок і вирушає в рейс
+                    triggerShipDeparture();
+                } else {
+                    state.transitionLock = false;
+                    generateRound(false);
+                }
+            }, 520);
+
+        } else {
+            // ДРУЖНЯ КУМЕДНА РЕАКЦІЯ НА ПОМИЛКУ (БЕЗ ШТРАФІВ)
+            audio.playPlayfulWobble();
+            chosen.shakeTimer = 0.55;
+            state.hintIndex = state.correctIndex;
+
+            // Судно грайливо гойдається на хвилях, чайки злітають, бобер дивується
+            scene.ship.tiltVel = 0.22;
+            scene.beaver.mood = 'SURPRISED';
+            scene.beaver.moodTimer = 1.2;
+
+            scene.seagulls.forEach(g => {
+                g.startledTimer = 0.9;
+            });
+
+            // Бризки води біля борту судна
+            emitWaterSplash(scene.ship.x - 40, scene.h * 0.79);
+        }
+    }
+
+    function triggerShipDeparture() {
+        audio.playShipDepartureHorn();
+        scene.beaver.mood = 'CHEER';
+        scene.beaver.moodTimer = 1.6;
+        scene.ship.departing = true;
+        scene.ship.targetX = scene.w + 360;
+
+        emitCelebrationSparks(scene.ship.x, scene.h * 0.58);
+
+        setTimeout(() => {
+            // Прибуває нове порожнє судно
+            state.shipNumber++;
+            state.cargoCount = 0;
+            state.roundsOnShip = 0;
+            scene.ship.stackedColors = [];
+            scene.ship.departing = false;
+            scene.ship.arriving = true;
+            scene.ship.x = scene.w + 340;
+            scene.ship.targetX = scene.w * 0.77;
+
+            setTimeout(() => {
+                scene.ship.arriving = false;
+                state.transitionLock = false;
+                generateRound(true);
+            }, 650);
+        }, 850);
+    }
+
+    function skipCurrentTask() {
+        if (state.screen !== 'PLAYING' || state.transitionLock) return;
+        audio.playRuleSwitchBeacon();
+        generateRound(false);
+    }
+
+    /* ------------------------------------------------------------------------
+     * 7. ЧАСТИНКИ ТА ВІЗУАЛЬНІ ЕФЕКТИ
+     * ------------------------------------------------------------------------ */
+    function emitCelebrationSparks(x, y) {
+        const colors = ['#ffd54f', '#4dd0e1', '#ff7043', '#81c784', '#fff59d'];
+        for (let i = 0; i < 20; i++) {
+            const ang = (Math.PI * 2 * i) / 20 + Math.random() * 0.2;
+            const spd = 85 + Math.random() * 165;
+            scene.particles.push({
+                x,
+                y,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd - 60,
+                size: 5 + Math.random() * 5,
+                color: colors[i % colors.length],
+                life: 0.7 + Math.random() * 0.3,
+                maxLife: 1.0,
+                rot: Math.random() * Math.PI
+            });
+        }
+    }
+
+    function emitWaterSplash(x, y) {
+        for (let i = 0; i < 14; i++) {
+            const ang = -Math.PI * (0.15 + Math.random() * 0.7);
+            const spd = 90 + Math.random() * 140;
+            scene.splashes.push({
+                x: x + (Math.random() - 0.5) * 80,
+                y,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                r: 4 + Math.random() * 4,
+                life: 0.55 + Math.random() * 0.25
+            });
+        }
+    }
+
+    /* ------------------------------------------------------------------------
+     * 8. ПРОЦЕДУРНА ВЕКТОРНА ГРАФІКА ПОРТУ (CANVAS 2D)
+     * ------------------------------------------------------------------------ */
+    function drawRoundedRect(x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, r);
+    }
+
+    // Небо, сонце, далекі гори та маяк
+    function drawSkyAndHorizon() {
+        const w = scene.w;
+        const h = scene.h;
+        const horizonY = h * 0.68;
+
+        // Градієнт ранкового морського неба
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+        skyGrad.addColorStop(0, '#0f3052');
+        skyGrad.addColorStop(0.55, '#1e6495');
+        skyGrad.addColorStop(1, '#58a4c7');
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, w, horizonY);
+
+        // Тепле сонце зі світловим ореолом
+        const sunX = w * 0.88;
+        const sunY = h * 0.17;
+        const sunHalo = ctx.createRadialGradient(sunX, sunY, 16, sunX, sunY, 95);
+        sunHalo.addColorStop(0, 'rgba(255, 238, 130, 0.85)');
+        sunHalo.addColorStop(0.5, 'rgba(255, 193, 7, 0.25)');
+        sunHalo.addColorStop(1, 'rgba(255, 193, 7, 0)');
+        ctx.fillStyle = sunHalo;
+        ctx.beginPath();
+        ctx.arc(sunX, sunY, 95, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffe082';
+        ctx.beginPath();
+        ctx.arc(sunX, sunY, 32, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Хмари
+        scene.clouds.forEach(c => {
+            ctx.save();
+            ctx.translate(c.x, c.y);
+            ctx.scale(c.scale, c.scale);
+            ctx.fillStyle = 'rgba(232, 246, 255, 0.26)';
+            ctx.beginPath();
+            ctx.arc(0, 0, 28, 0, Math.PI * 2);
+            ctx.arc(26, -8, 34, 0, Math.PI * 2);
+            ctx.arc(58, 0, 26, 0, Math.PI * 2);
+            ctx.arc(28, 10, 24, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        });
+
+        // Далекі пагорби бухти
+        ctx.fillStyle = '#154466';
+        ctx.beginPath();
+        ctx.moveTo(0, horizonY);
+        ctx.quadraticCurveTo(w * 0.22, horizonY - 58, w * 0.48, horizonY - 18);
+        ctx.quadraticCurveTo(w * 0.76, horizonY - 68, w, horizonY - 22);
+        ctx.lineTo(w, horizonY);
+        ctx.closePath();
+        ctx.fill();
+    }
+
+    // Анімовані морські хвилі
+    function drawOceanBack() {
+        const w = scene.w;
+        const h = scene.h;
+        const seaTop = h * 0.68;
+
+        const seaGrad = ctx.createLinearGradient(0, seaTop, 0, h);
+        seaGrad.addColorStop(0, '#136f8a');
+        seaGrad.addColorStop(0.5, '#0c4c66');
+        seaGrad.addColorStop(1, '#072a3b');
+        ctx.fillStyle = seaGrad;
+        ctx.fillRect(0, seaTop, w, h - seaTop);
+
+        // Задня лінія хвиль
+        ctx.fillStyle = '#19829e';
+        ctx.beginPath();
+        ctx.moveTo(0, seaTop + 14);
+        for (let x = 0; x <= w + 40; x += 40) {
+            const y = seaTop + 14 + Math.sin(x * 0.018 + scene.time * 2.1) * 5;
+            ctx.lineTo(x, y);
+        }
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+    }
+
+    function drawOceanFront() {
+        const w = scene.w;
+        const h = scene.h;
+        const waveY = h * 0.79;
+
+        ctx.fillStyle = 'rgba(13, 82, 107, 0.88)';
+        ctx.beginPath();
+        ctx.moveTo(0, waveY);
+        for (let x = 0; x <= w + 30; x += 30) {
+            const y = waveY + Math.sin(x * 0.025 - scene.time * 2.8) * 6;
+            ctx.lineTo(x, y);
+        }
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Світлі гребінці хвиль
+        ctx.strokeStyle = 'rgba(178, 235, 242, 0.35)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        for (let x = 20; x < w - 20; x += 110) {
+            const wy = waveY + 18 + Math.sin(x * 0.02 + scene.time * 2) * 5;
+            ctx.moveTo(x, wy);
+            ctx.quadraticCurveTo(x + 22, wy - 4, x + 44, wy);
+        }
+        ctx.stroke();
+    }
+
+    // Портовий кран + Сигнальне табло Струпа (постійно на екрані!)
+    function drawCraneAndRuleBoard() {
+        const w = scene.w;
+        const h = scene.h;
+        const deckY = h * 0.77;
+        const towerX = Math.max(36, w * 0.045);
+        const beamY = Math.max(76, h * 0.14);
+        const beamEndX = w * 0.84;
+
+        // Вертикальна ферма баштового крана
+        ctx.save();
+        ctx.strokeStyle = '#e09119';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(towerX, beamY, 26, deckY - beamY);
+
+        // Діагональні розкоси ферми
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        for (let y = beamY; y < deckY - 24; y += 28) {
+            ctx.moveTo(towerX, y);
+            ctx.lineTo(towerX + 26, y + 28);
+            ctx.moveTo(towerX + 26, y);
+            ctx.lineTo(towerX, y + 28);
+        }
+        ctx.stroke();
+
+        // Горизонтальна стріла крана
+        ctx.fillStyle = '#f5b027';
+        ctx.fillRect(towerX - 18, beamY, beamEndX - towerX + 18, 14);
+        ctx.strokeStyle = '#7a4900';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(towerX - 18, beamY, beamEndX - towerX + 18, 14);
+
+        // Ванти (троси підтримки стріли)
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(towerX + 13, beamY - 26);
+        ctx.lineTo(w * 0.45, beamY);
+        ctx.moveTo(towerX + 13, beamY - 26);
+        ctx.lineTo(beamEndX - 30, beamY);
+        ctx.stroke();
+
+        // Візок крана та гак
+        const trolleyX = scene.crane.trolleyX || w * 0.3;
+        ctx.fillStyle = '#1e2d3d';
+        drawRoundedRect(trolleyX - 24, beamY - 4, 48, 22, 6);
+        ctx.fill();
+        ctx.strokeStyle = '#ffe082';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Трос лебідки
+        const hookY = beamY + 46;
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(trolleyX - 6, beamY + 18);
+        ctx.lineTo(trolleyX - 6, hookY);
+        ctx.moveTo(trolleyX + 6, beamY + 18);
+        ctx.lineTo(trolleyX + 6, hookY);
+        ctx.stroke();
+
+        // Блок гака
+        ctx.fillStyle = '#f5b027';
+        drawRoundedRect(trolleyX - 14, hookY - 4, 28, 16, 5);
+        ctx.fill();
+
+        ctx.restore();
+
+        // Якщо гра активна — малюємо велике сигнальне табло правил прямо на крані
+        if (state.screen === 'PLAYING') {
+            drawActiveRuleSignboard();
+        }
+    }
+
+    // Головне сигнальне табло поточного правила (100% видиме, без пам'яті)
+    function drawActiveRuleSignboard() {
+        const t = TEXTS[state.lang].hud;
+        const w = scene.w;
+        const h = scene.h;
+
+        const boardW = Math.min(540, w * 0.56);
+        const boardH = state.excludeRed ? 114 : 92;
+        const boardX = Math.max(82, w * 0.28 - boardW / 2);
+        const boardY = Math.max(66, h * 0.155);
+
+        ctx.save();
+
+        // Підвіси табло до стріли крана
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(boardX + 45, boardY - 18);
+        ctx.lineTo(boardX + 45, boardY);
+        ctx.moveTo(boardX + boardW - 45, boardY - 18);
+        ctx.lineTo(boardX + boardW - 45, boardY);
+        ctx.stroke();
+
+        // Корпус диспетчерського табло
+        const isValueMode = state.criterion === 'VALUE';
+        const bgGrad = ctx.createLinearGradient(boardX, boardY, boardX, boardY + boardH);
+        if (state.isReverse) {
+            bgGrad.addColorStop(0, '#6e161d');
+            bgGrad.addColorStop(1, '#3b090d');
+        } else if (isValueMode) {
+            bgGrad.addColorStop(0, '#133c63');
+            bgGrad.addColorStop(1, '#0a2138');
+        } else {
+            bgGrad.addColorStop(0, '#165249');
+            bgGrad.addColorStop(1, '#0b2e29');
+        }
+
+        ctx.fillStyle = bgGrad;
+        drawRoundedRect(boardX, boardY, boardW, boardH, 20);
+        ctx.fill();
+
+        // Рамка табло (пульсує червоним при режимі НАВПАКИ!)
+        ctx.lineWidth = state.isReverse ? 4.5 : 3.5;
+        ctx.strokeStyle = state.isReverse
+            ? (Math.sin(scene.time * 10) > 0 ? '#ff5252' : '#ffd54f')
+            : (isValueMode ? '#4fc3f7' : '#69f0ae');
+        ctx.stroke();
+
+        // Сигнальний маяк зліва на табло
+        const beaconX = boardX + 34;
+        const beaconY = boardY + 34;
+        const pulseR = 16 + Math.sin(scene.time * 8) * 3;
+        ctx.fillStyle = state.isReverse ? 'rgba(255, 82, 82, 0.35)' : 'rgba(79, 195, 247, 0.28)';
+        ctx.beginPath();
+        ctx.arc(beaconX, beaconY, pulseR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = state.isReverse ? '#ff5252' : (isValueMode ? '#29b6f6' : '#00e676');
+        ctx.beginPath();
+        ctx.arc(beaconX, beaconY, 10, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Рядок 1: Тип критерію (МАТЕМАТИЧНЕ ЗНАЧЕННЯ або ФІЗИЧНИЙ РОЗМІР)
+        ctx.fillStyle = isValueMode ? '#81d4fa' : '#a5d6a7';
+        ctx.font = '800 13px "Trebuchet MS", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const modeLabel = isValueMode ? t.modeValue : t.modeSize;
+        ctx.fillText(modeLabel, boardX + 58, boardY + 24);
+
+        // Рядок 2: Головне запитання-дія
+        let mainQuestion = '';
+        if (isValueMode) {
+            mainQuestion = state.isReverse ? t.askValueMin : t.askValueMax;
+        } else {
+            mainQuestion = state.isReverse ? t.askSizeMin : t.askSizeMax;
+        }
+
+        ctx.fillStyle = '#fffde7';
+        const qFontSize = Math.min(23, Math.max(16, Math.floor(boardW * 0.044)));
+        ctx.font = `900 ${qFontSize}px "Trebuchet MS", sans-serif`;
+        ctx.fillText(mainQuestion, boardX + 58, boardY + 52);
+
+        // Наочна піктограма-підказка праворуч на табло (числа vs лінійка висоти)
+        drawRuleVisualIcon(boardX + boardW - 52, boardY + 42, isValueMode, state.isReverse);
+
+        // Додаткова плашка для 4 класу: ОКРІМ ЧЕРВОНИХ!
+        if (state.excludeRed) {
+            const pillY = boardY + 74;
+            ctx.fillStyle = '#b71c1c';
+            drawRoundedRect(boardX + 56, pillY, boardW - 116, 28, 10);
+            ctx.fill();
+            ctx.strokeStyle = '#ffcdd2';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Перекреслений червоний квадратик-іконка
+            ctx.fillStyle = '#ef5350';
+            ctx.fillRect(boardX + 68, pillY + 6, 16, 16);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(boardX + 66, pillY + 22);
+            ctx.lineTo(boardX + 86, pillY + 6);
+            ctx.stroke();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '900 13px "Trebuchet MS", sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(t.excludeRedBadge, boardX + 94, pillY + 15);
+        }
+
+        ctx.restore();
+    }
+
+    // Векторна піктограма на табло, що наочно показує різницю «Значення» vs «Розмір»
+    function drawRuleVisualIcon(cx, cy, isValueMode, isReverse) {
+        ctx.save();
+        ctx.translate(cx, cy);
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+        drawRoundedRect(-26, -24, 52, 48, 12);
+        ctx.fill();
+
+        if (isValueMode) {
+            // Знак нерівності > або <
+            ctx.strokeStyle = isReverse ? '#ff8a80' : '#4fc3f7';
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            if (!isReverse) {
+                ctx.moveTo(-10, -11);
+                ctx.lineTo(10, 0);
+                ctx.lineTo(-10, 11);
+            } else {
+                ctx.moveTo(10, -11);
+                ctx.lineTo(-10, 0);
+                ctx.lineTo(10, 11);
+            }
+            ctx.stroke();
+        } else {
+            // Дві вертикальні шкали різної висоти (фізичний розмір)
+            ctx.fillStyle = isReverse ? '#ff8a80' : '#69f0ae';
+            drawRoundedRect(-14, 2, 10, 14, 3);
+            ctx.fill();
+            drawRoundedRect(4, -14, 10, 30, 3);
+            ctx.fill();
+
+            // Стрілка вказує на високий або низький стовпчик
+            ctx.fillStyle = '#ffe082';
+            const targetX = isReverse ? -9 : 9;
+            const targetY = isReverse ? -4 : -20;
+            ctx.beginPath();
+            ctx.moveTo(targetX, targetY + 5);
+            ctx.lineTo(targetX - 5, targetY - 2);
+            ctx.lineTo(targetX + 5, targetY - 2);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        ctx.restore();
+    }
+
+    // Дерев'яно-кам'яний причал
+    function drawPier() {
+        const w = scene.w;
+        const h = scene.h;
+        const pierRight = w * 0.57;
+        const deckY = h * 0.77;
+
+        // Палі причалу у воді
+        ctx.fillStyle = '#3e2411';
+        for (let x = 35; x < pierRight - 20; x += 95) {
+            ctx.fillRect(x, deckY + 12, 18, h - deckY);
+        }
+
+        // Дерев'яний настил причалу
+        const deckGrad = ctx.createLinearGradient(0, deckY, 0, deckY + 24);
+        deckGrad.addColorStop(0, '#9c6234');
+        deckGrad.addColorStop(1, '#5e3719');
+        ctx.fillStyle = deckGrad;
+        drawRoundedRect(-10, deckY, pierRight + 10, 24, 8);
+        ctx.fill();
+
+        // Жовто-чорна захисна смуга краю причалу
+        ctx.fillStyle = '#f5b027';
+        ctx.fillRect(pierRight - 16, deckY, 16, 24);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(pierRight - 16, deckY + 6, 16, 6);
+        ctx.fillRect(pierRight - 16, deckY + 17, 16, 5);
+    }
+
+    // Персонаж: Портовий кранівник Бобер Богдан
+    function drawBeaverCharacter() {
+        const bx = Math.max(66, scene.w * 0.085);
+        const by = scene.h * 0.77;
+        const bob = Math.sin(scene.time * 4) * 2.5;
+
+        ctx.save();
+        ctx.translate(bx, by + bob);
+
+        // Пухнастий плаский хвіст бобра з сіточкою
+        ctx.save();
+        ctx.translate(-22, -22);
+        ctx.rotate(-0.35 + Math.sin(scene.time * 5) * 0.08);
+        ctx.fillStyle = '#4e342e';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 22, 11, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#3e2723';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+
+        // Тулуб у помаранчевому сигнальному жилеті
+        ctx.fillStyle = '#6d4c41';
+        ctx.beginPath();
+        ctx.ellipse(0, -34, 22, 26, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Сигнальний жилет зі світловідбивними смугами
+        ctx.fillStyle = '#ff6f00';
+        drawRoundedRect(-18, -50, 36, 30, 10);
+        ctx.fill();
+        ctx.fillStyle = '#e0f7fa';
+        ctx.fillRect(-18, -42, 36, 4);
+        ctx.fillRect(-18, -32, 36, 4);
+
+        // Лапки (махає лапкою при успіху!)
+        ctx.strokeStyle = '#5d4037';
+        ctx.lineWidth = 8;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-16, -42);
+        ctx.lineTo(-26, -28);
+        ctx.moveTo(16, -42);
+        if (scene.beaver.mood === 'CHEER') {
+            ctx.lineTo(30, -64 + Math.sin(scene.time * 18) * 6);
+        } else {
+            ctx.lineTo(28, -32);
+        }
+        ctx.stroke();
+
+        // Голова бобра
+        ctx.fillStyle = '#795548';
+        ctx.beginPath();
+        ctx.arc(0, -66, 20, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Щічки та зубки бобра
+        ctx.fillStyle = '#d7ccc8';
+        ctx.beginPath();
+        ctx.arc(-6, -60, 7, 0, Math.PI * 2);
+        ctx.arc(6, -60, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-5, -55, 4.5, 6);
+        ctx.fillRect(0.5, -55, 4.5, 6);
+
+        // Носик
+        ctx.fillStyle = '#261815';
+        ctx.beginPath();
+        ctx.ellipse(0, -64, 5, 3.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Очі (реагують на настрій)
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(-7, -71, 4.5, 0, Math.PI * 2);
+        ctx.arc(7, -71, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#111827';
+        const pupilR = scene.beaver.mood === 'SURPRISED' ? 1.8 : 2.5;
+        ctx.beginPath();
+        ctx.arc(-6, -71, pupilR, 0, Math.PI * 2);
+        ctx.arc(8, -71, pupilR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Жовта будівельна каска
+        ctx.fillStyle = '#ffd54f';
+        ctx.beginPath();
+        ctx.arc(0, -76, 19, Math.PI, 0);
+        ctx.fill();
+        drawRoundedRect(-23, -78, 46, 6, 3);
+        ctx.fill();
+
+        ctx.restore();
+    }
+
+    // Вантажне судно + прогрес завантаження на борту
+    function drawCargoShip() {
+        const t = TEXTS[state.lang].hud;
+        const ship = scene.ship;
+        const waterY = scene.h * 0.77 + Math.sin(ship.bobPhase) * 4;
+
+        ctx.save();
+        ctx.translate(ship.x, waterY);
+        ctx.rotate(ship.tilt);
+
+        const hullW = Math.min(310, scene.w * 0.34);
+        const hullH = 62;
+
+        // Надбудова капітанського містка на кормі
+        ctx.fillStyle = '#eceff1';
+        drawRoundedRect(hullW * 0.16, -hullH - 46, 56, 48, 8);
+        ctx.fill();
+        ctx.fillStyle = '#1e293b';
+        drawRoundedRect(hullW * 0.20, -hullH - 38, 42, 14, 4);
+        ctx.fill();
+
+        // Червоно-синя димова труба з димком
+        ctx.fillStyle = '#d94136';
+        ctx.fillRect(hullW * 0.26, -hullH - 68, 18, 22);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(hullW * 0.26, -hullH - 68, 18, 6);
+
+        // Вже завантажені контейнери на палубі судна
+        const slotW = 36;
+        const slotH = 24;
+        const startSlotX = -hullW * 0.42;
+        ship.stackedColors.forEach((colKey, idx) => {
+            const col = idx % 3;
+            const row = Math.floor(idx / 3);
+            const cx = startSlotX + col * (slotW + 4);
+            const cy = -hullH - (row + 1) * (slotH + 2) + 2;
+            const theme = CONTAINER_THEMES[colKey] || CONTAINER_THEMES.BLUE;
+
+            ctx.fillStyle = theme.bodyTop;
+            drawRoundedRect(cx, cy, slotW, slotH, 4);
+            ctx.fill();
+            ctx.strokeStyle = theme.border;
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+        });
+
+        // Корпус вантажного судна
+        const hullGrad = ctx.createLinearGradient(0, -hullH, 0, 12);
+        hullGrad.addColorStop(0, '#1e3a5f');
+        hullGrad.addColorStop(0.62, '#142842');
+        hullGrad.addColorStop(0.63, '#b83227');
+        hullGrad.addColorStop(1, '#7a1c14');
+
+        ctx.fillStyle = hullGrad;
+        ctx.beginPath();
+        ctx.moveTo(-hullW * 0.56, -hullH);
+        ctx.lineTo(hullW * 0.48, -hullH);
+        ctx.lineTo(hullW * 0.44, 14);
+        ctx.lineTo(-hullW * 0.44, 14);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = '#ffd54f';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        // Напис на борту судна: номер рейсу та заповненість вантажу
+        ctx.fillStyle = '#ffe082';
+        ctx.font = '900 13px "Trebuchet MS", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+            `${t.shipCounter} #${state.shipNumber} • ${state.cargoCount}/${state.shipCapacity}`,
+            -6,
+            -hullH * 0.55
+        );
+
+        // Візуальна шкала прогресу завантаження на корпусі судна
+        const barW = hullW * 0.66;
+        const barX = -barW / 2 - 6;
+        const barY = -hullH * 0.30;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+        drawRoundedRect(barX, barY, barW, 11, 5);
+        ctx.fill();
+
+        const fillRatio = Math.min(1, state.cargoCount / Math.max(1, state.shipCapacity));
+        if (fillRatio > 0) {
+            ctx.fillStyle = '#00e676';
+            drawRoundedRect(barX, barY, barW * fillRatio, 11, 5);
+            ctx.fill();
+        }
+
+        ctx.restore();
+    }
+
+    // Малювання інтерактивних контейнерів на причалі
+    function drawDockContainers() {
+        state.containers.forEach((c, idx) => {
+            const theme = CONTAINER_THEMES[c.colorKey];
+            const isHovered = state.hoveredIndex === idx;
+            const isHinted = state.hintIndex === idx;
+
+            const shakeX = c.shakeTimer > 0 ? Math.sin(c.shakeTimer * 45) * 9 : 0;
+            const hoverLift = isHovered ? -6 : 0;
+
+            ctx.save();
+            ctx.translate(c.x + c.w / 2 + shakeX, c.y + c.h / 2 + hoverLift);
+
+            // Підсвітка-підказка при дружній допомозі або наведенні
+            if (isHinted) {
+                const pulse = 1 + Math.sin(scene.time * 10) * 0.04;
+                ctx.scale(pulse, pulse);
+                ctx.shadowColor = '#00e676';
+                ctx.shadowBlur = 24;
+            } else if (isHovered) {
+                ctx.shadowColor = '#ffe082';
+                ctx.shadowBlur = 16;
+            }
+
+            const hw = c.w / 2;
+            const hh = c.h / 2;
+
+            // Корпус морського контейнера
+            const grad = ctx.createLinearGradient(0, -hh, 0, hh);
+            grad.addColorStop(0, theme.bodyTop);
+            grad.addColorStop(1, theme.bodyBot);
+            ctx.fillStyle = grad;
+            drawRoundedRect(-hw, -hh, c.w, c.h, 16);
+            ctx.fill();
+
+            ctx.shadowBlur = 0;
+
+            // Ребристі гофровані стінки контейнера
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+            for (let rx = -hw + 14; rx < hw - 14; rx += 16) {
+                ctx.fillRect(rx, -hh + 14, 6, c.h - 28);
+            }
+
+            // Рамка контейнера
+            ctx.lineWidth = isHinted ? 5 : 3.5;
+            ctx.strokeStyle = isHinted ? '#00e676' : (isHovered ? '#ffe082' : theme.border);
+            drawRoundedRect(-hw, -hh, c.w, c.h, 16);
+            ctx.stroke();
+
+            // Номер слота (1, 2, 3, 4) у верхньому куті для керування з клавіатури
+            ctx.fillStyle = theme.badge;
+            drawRoundedRect(-hw + 8, -hh + 8, 24, 22, 7);
+            ctx.fill();
+            ctx.fillStyle = '#ffe082';
+            ctx.font = '900 13px "Trebuchet MS", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(idx + 1), -hw + 20, -hh + 19);
+
+            // ГЛАВНИЙ СТИМУЛ ТЕСТУ СТРУПА: цифра заданого фізичного розміру!
+            ctx.fillStyle = '#ffffff';
+            ctx.font = `900 ${c.fontSize}px "Trebuchet MS", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            // Чіткий темний контур навколо цифри для максимальної читабельності
+            ctx.lineWidth = Math.max(4, c.fontSize * 0.09);
+            ctx.strokeStyle = 'rgba(10, 20, 32, 0.85)';
+            ctx.strokeText(String(c.value), 0, 8);
+            ctx.fillText(String(c.value), 0, 8);
+
+            ctx.restore();
+        });
+    }
+
+    // Анімація польоту контейнера на гаку крана до корабля
+    function drawCarryingContainer() {
+        const carry = scene.crane.carryingContainer;
+        if (!carry) return;
+
+        const targetX = scene.ship.x - 20;
+        const targetY = scene.h * 0.62;
+        const p = carry.progress;
+
+        // Дугоподібна траєкторія перенесення
+        const cx = carry.startX + (targetX - carry.startX) * p;
+        const cy = carry.startY + (targetY - carry.startY) * p - Math.sin(p * Math.PI) * 110;
+
+        const theme = CONTAINER_THEMES[carry.colorKey];
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(1 - p * 0.45, 1 - p * 0.45);
+
+        ctx.fillStyle = theme.bodyTop;
+        drawRoundedRect(-44, -48, 88, 96, 12);
+        ctx.fill();
+        ctx.strokeStyle = '#ffe082';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 42px "Trebuchet MS", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(carry.value), 0, 2);
+
+        ctx.restore();
+    }
+
+    // Чайки у небі (відволікаючий фактор на високих рівнях)
+    function drawSeagulls() {
+        scene.seagulls.forEach(g => {
+            ctx.save();
+            ctx.translate(g.x, g.y);
+            ctx.scale(g.scale * (g.vx >= 0 ? 1 : -1), g.scale);
+
+            const flap = Math.sin(g.flapPhase) * 10;
+            ctx.strokeStyle = '#f8fafc';
+            ctx.lineWidth = 3.2;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(-14, flap);
+            ctx.quadraticCurveTo(-6, -8, 0, 0);
+            ctx.quadraticCurveTo(6, -8, 14, flap);
+            ctx.stroke();
+
+            ctx.restore();
+        });
+    }
+
+    function drawEffects() {
+        // Іскри конфетті
+        scene.particles.forEach(p => {
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rot);
+            ctx.fillStyle = p.color;
+            ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+            ctx.restore();
+        });
+
+        // Краплі бризок води
+        scene.splashes.forEach(s => {
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, s.life * 1.4);
+            ctx.fillStyle = '#b2ebf2';
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        });
+    }
+
+    /* ------------------------------------------------------------------------
+     * 9. ГОЛОВНИЙ ЦИКЛ ОНОВЛЕННЯ ТА РЕНДЕРУ (60 FPS)
+     * ------------------------------------------------------------------------ */
+    let lastTime = 0;
+
+    function loop(timestamp) {
+        const dt = Math.min((timestamp - lastTime) / 1000 || 0.016, 0.05);
+        lastTime = timestamp;
+        scene.time += dt;
+
+        const w = scene.w;
+
+        // Оновлення хмар
+        scene.clouds.forEach(c => {
+            c.x += c.speed * dt;
+            if (c.x > w + 100) c.x = -100;
+        });
+
+        // Оновлення чайок
+        scene.seagulls.forEach(g => {
+            const boost = g.startledTimer > 0 ? 2.4 : 1.0;
+            if (g.startledTimer > 0) g.startledTimer -= dt;
+            g.x += g.vx * boost * dt;
+            g.y += Math.sin(scene.time * 3 + g.flapPhase) * 18 * dt;
+            g.flapPhase += dt * 11 * boost;
+
+            if (g.x > w + 50) g.x = -50;
+            if (g.x < -50) g.x = w + 50;
+        });
+
+        // Фізика гойдання судна та його руху при відплитті/прибутті
+        const ship = scene.ship;
+        const waveMult = state.screen === 'PLAYING' ? GRADE_RULES[state.grade].waveSpeed : 1.0;
+        ship.bobPhase += dt * 2.4 * waveMult;
+
+        // Пружинне затухання крену корабля
+        const springK = 18;
+        const damping = 4.2;
+        const accel = -springK * ship.tilt - damping * ship.tiltVel;
+        ship.tiltVel += accel * dt;
+        ship.tilt += ship.tiltVel * dt;
+
+        ship.x += (ship.targetX - ship.x) * Math.min(1, dt * 4.5);
+
+        // Плавний рух візка крана
+        scene.crane.trolleyX += (scene.crane.targetTrolleyX - scene.crane.trolleyX) * Math.min(1, dt * 8);
+
+        if (scene.crane.carryingContainer) {
+            scene.crane.carryingContainer.progress = Math.min(1, scene.crane.carryingContainer.progress + dt * 2.1);
+        }
+
+        // Таймер настрою Бобра Богдана
+        if (scene.beaver.moodTimer > 0) {
+            scene.beaver.moodTimer -= dt;
+            if (scene.beaver.moodTimer <= 0) scene.beaver.mood = 'HAPPY';
+        }
+
+        // Тремтіння контейнерів при помилці
+        state.containers.forEach(c => {
+            if (c.shakeTimer > 0) c.shakeTimer = Math.max(0, c.shakeTimer - dt);
+        });
+
+        // Частинки та бризки
+        for (let i = scene.particles.length - 1; i >= 0; i--) {
+            const p = scene.particles[i];
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.vy += 240 * dt;
+            p.rot += 5 * dt;
+            p.life -= dt;
+            if (p.life <= 0) scene.particles.splice(i, 1);
+        }
+
+        for (let i = scene.splashes.length - 1; i >= 0; i--) {
+            const s = scene.splashes[i];
+            s.x += s.vx * dt;
+            s.y += s.vy * dt;
+            s.vy += 320 * dt;
+            s.life -= dt;
+            if (s.life <= 0) scene.splashes.splice(i, 1);
+        }
+
+        // Рендеринг шарів сцени
+        ctx.clearRect(0, 0, w, scene.h);
+        drawSkyAndHorizon();
+        drawSeagulls();
+        drawOceanBack();
+        drawCargoShip();
+        drawOceanFront();
+        drawPier();
+        drawBeaverCharacter();
+        drawCraneAndRuleBoard();
+
+        if (state.screen === 'PLAYING') {
+            drawDockContainers();
+            drawCarryingContainer();
+        }
+
+        drawEffects();
+
+        requestAnimationFrame(loop);
+    }
+
+    /* ------------------------------------------------------------------------
+     * 10. ВЗАЄМОДІЯ КОРИСТУВАЧА ТА ЛОКАЛІЗАЦІЯ
+     * ------------------------------------------------------------------------ */
+    function applyLanguage() {
+        const t = TEXTS[state.lang];
+        document.getElementById('btnLang').textContent = t.toggleLang;
+        document.getElementById('btnMenu').textContent = t.menuBtn;
+        document.getElementById('btnSkip').textContent = t.skipBtn;
+        document.getElementById('uiGameTitle').textContent = t.title;
+        document.getElementById('uiGameSubtitle').textContent = t.subtitle;
+
+        for (let g = 1; g <= 4; g++) {
+            document.getElementById(`g${g}Name`).textContent = t.grades[g].name;
+            document.getElementById(`g${g}Tag`).textContent = t.grades[g].tag;
+            document.getElementById(`g${g}Desc`).textContent = t.grades[g].desc;
+        }
+    }
+
+    function getCanvasCoords(evt) {
+        const rect = canvas.getBoundingClientRect();
+        const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+        const clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+        return {
+            x: clientX - rect.left,
+            y: clientY - rect.top
+        };
+    }
+
+    function hitTestContainer(px, py) {
+        for (let i = 0; i < state.containers.length; i++) {
+            const c = state.containers[i];
+            if (px >= c.x && px <= c.x + c.w && py >= c.y && py <= c.y + c.h) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    canvas.addEventListener('pointermove', (e) => {
+        if (state.screen !== 'PLAYING') return;
+        const pos = getCanvasCoords(e);
+        state.hoveredIndex = hitTestContainer(pos.x, pos.y);
+        canvas.style.cursor = state.hoveredIndex !== -1 ? 'pointer' : 'default';
+    });
+
+    canvas.addEventListener('pointerdown', (e) => {
+        if (state.screen !== 'PLAYING') return;
+        const pos = getCanvasCoords(e);
+        const idx = hitTestContainer(pos.x, pos.y);
+        if (idx !== -1) {
+            selectContainer(idx);
+        }
+    });
+
+    // Підтримка клавіатури: цифри 1–4 або стрілки Вліво/Вправо для 2 контейнерів
+    window.addEventListener('keydown', (e) => {
+        if (state.screen !== 'PLAYING') return;
+
+        if (e.key >= '1' && e.key <= '4') {
+            const idx = parseInt(e.key, 10) - 1;
+            selectContainer(idx);
+        } else if (e.code === 'ArrowLeft') {
+            selectContainer(0);
+        } else if (e.code === 'ArrowRight') {
+            selectContainer(state.containers.length - 1);
+        } else if (e.code === 'Space') {
+            e.preventDefault();
+            skipCurrentTask();
+        }
+    });
+
+    // Кнопки стартового меню
+    document.querySelectorAll('.grade-card').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const grade = parseInt(btn.getAttribute('data-grade'), 10);
+            startGame(grade);
+        });
+    });
+
+    // Кнопка повернення до вибору класу
+    document.getElementById('btnMenu').addEventListener('click', () => {
+        setScreen('MENU');
+    });
+
+    // Мінімалістична кнопка «далі / далее»
+    document.getElementById('btnSkip').addEventListener('click', () => {
+        skipCurrentTask();
+    });
+
+    // Перемикач мови «укр / рус»
+    document.getElementById('btnLang').addEventListener('click', () => {
+        state.lang = state.lang === 'ua' ? 'ru' : 'ua';
+        applyLanguage();
+    });
+
+    // Кнопка звуку
+    document.getElementById('btnSound').addEventListener('click', () => {
+        const isMuted = audio.toggleMute();
+        const btn = document.getElementById('btnSound');
+        btn.classList.toggle('sound-off', isMuted);
+        document.getElementById('soundWave1').style.display = isMuted ? 'none' : 'inline';
+        document.getElementById('soundWave2').style.display = isMuted ? 'none' : 'inline';
+    });
+
+    // Ініціалізація при завантаженні сторінки
+    window.onload = function() {
+        resizeCanvas();
+        initEnvironment();
+        applyLanguage();
+        requestAnimationFrame(loop);
+    };
+})();
+</script>
+</body>
+</html>
