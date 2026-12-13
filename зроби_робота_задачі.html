@@ -1,0 +1,2407 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Cyber-Mech Hangar & Factory</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #0b0e14;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    color: #e2e8f0;
+  }
+
+  #mainCanvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    display: block;
+    z-index: 1;
+  }
+
+  /* UI Layer */
+  #uiLayer {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  /* Metallic Panel Base */
+  .metal-panel {
+    background: linear-gradient(160deg, rgba(30, 37, 48, 0.92), rgba(16, 20, 28, 0.96));
+    border: 1px solid rgba(110, 130, 160, 0.28);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      inset 0 -2px 6px rgba(0, 0, 0, 0.6),
+      0 8px 24px rgba(0, 0, 0, 0.65);
+    backdrop-filter: blur(8px);
+    pointer-events: auto;
+  }
+
+  /* Top Dock */
+  #topDock {
+    height: 62px;
+    padding: 8px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: linear-gradient(180deg, rgba(22, 27, 36, 0.95) 0%, rgba(12, 15, 22, 0.85) 100%);
+    border-bottom: 1px solid rgba(100, 125, 160, 0.25);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+    pointer-events: auto;
+  }
+
+  .dock-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* Child Chips */
+  #childrenBar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow-x: auto;
+    max-width: 68vw;
+    padding: 2px 4px;
+    scrollbar-width: none;
+  }
+  #childrenBar::-webkit-scrollbar { display: none; }
+
+  .child-chip {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 40px;
+    padding: 0 10px 0 12px;
+    border-radius: 10px;
+    background: linear-gradient(180deg, #232a36, #161b24);
+    border: 1px solid rgba(120, 140, 170, 0.25);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 3px 8px rgba(0,0,0,0.45);
+    cursor: pointer;
+    transition: transform 0.15s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    flex-shrink: 0;
+  }
+
+  .child-chip:hover {
+    border-color: rgba(160, 190, 230, 0.45);
+    transform: translateY(-1px);
+  }
+
+  .child-chip.active {
+    background: linear-gradient(180deg, #2a3444, #1a212d);
+    border-color: var(--chip-glow, #00e5ff);
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,0.18),
+      0 0 14px color-mix(in srgb, var(--chip-glow, #00e5ff) 40%, transparent);
+  }
+
+  .chip-led {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--chip-glow, #00e5ff);
+    box-shadow: 0 0 8px var(--chip-glow, #00e5ff);
+    flex-shrink: 0;
+  }
+
+  .chip-name {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    color: #e2e8f0;
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chip-input {
+    width: 96px;
+    height: 26px;
+    background: #0d1118;
+    border: 1px solid var(--chip-glow, #00e5ff);
+    border-radius: 6px;
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 0 6px;
+    outline: none;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .chip-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    border: none;
+    background: rgba(255, 255, 255, 0.06);
+    color: #94a3b8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+    padding: 0;
+  }
+  .chip-btn:hover {
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+  }
+  .chip-btn.del:hover {
+    background: rgba(255, 50, 80, 0.28);
+    color: #ff6b81;
+  }
+
+  /* Icon Action Buttons */
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 11px;
+    border: 1px solid rgba(120, 145, 180, 0.3);
+    background: linear-gradient(180deg, #283140, #181e28);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 4px 10px rgba(0,0,0,0.5);
+    color: #cbd5e1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    flex-shrink: 0;
+  }
+  .icon-btn:hover {
+    border-color: rgba(160, 200, 255, 0.55);
+    color: #ffffff;
+    transform: translateY(-1px);
+  }
+  .icon-btn:active {
+    transform: translateY(1px) scale(0.96);
+  }
+
+  .icon-btn.primary {
+    width: 58px;
+    background: linear-gradient(180deg, #00b8d4, #00728a);
+    border-color: #40f0ff;
+    color: #ffffff;
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,0.35),
+      0 0 18px rgba(0, 229, 255, 0.45);
+  }
+  .icon-btn.primary:hover {
+    background: linear-gradient(180deg, #00d4f0, #008ca8);
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,0.45),
+      0 0 24px rgba(0, 229, 255, 0.7);
+  }
+
+  .icon-btn.amber {
+    width: 54px;
+    background: linear-gradient(180deg, #e69500, #995c00);
+    border-color: #ffd54f;
+    color: #ffffff;
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,0.35),
+      0 0 16px rgba(255, 171, 0, 0.4);
+  }
+
+  /* Hangar Controls Layout */
+  #hangarUI {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 18px;
+    pointer-events: none;
+    position: relative;
+  }
+
+  /* Left Category Column */
+  #categoryColumn {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px;
+    border-radius: 16px;
+  }
+
+  .cat-btn {
+    width: 58px;
+    height: 58px;
+    border-radius: 12px;
+    border: 1px solid rgba(110, 130, 160, 0.25);
+    background: linear-gradient(180deg, #212835, #141922);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 4px 10px rgba(0,0,0,0.45);
+    color: #8fa3bf;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+    transition: all 0.16s ease;
+  }
+  .cat-btn:hover {
+    color: #e2e8f0;
+    border-color: rgba(150, 180, 220, 0.45);
+  }
+  .cat-btn.active {
+    background: linear-gradient(180deg, #2a364a, #192230);
+    border-color: var(--accent, #00e5ff);
+    color: var(--accent, #00e5ff);
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,0.18),
+      0 0 16px color-mix(in srgb, var(--accent, #00e5ff) 45%, transparent);
+  }
+  .cat-btn.active::before {
+    content: '';
+    position: absolute;
+    left: -6px;
+    top: 14px;
+    bottom: 14px;
+    width: 4px;
+    border-radius: 4px;
+    background: var(--accent, #00e5ff);
+    box-shadow: 0 0 10px var(--accent, #00e5ff);
+  }
+
+  /* Right Variant Grid (2x3) */
+  #variantPanel {
+    padding: 12px;
+    border-radius: 18px;
+    display: grid;
+    grid-template-columns: repeat(2, 132px);
+    grid-template-rows: repeat(3, 126px);
+    gap: 10px;
+  }
+
+  .variant-bay {
+    position: relative;
+    border-radius: 12px;
+    background: radial-gradient(circle at 50% 45%, #1d2533 0%, #10151e 100%);
+    border: 1px solid rgba(110, 135, 170, 0.25);
+    box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.7), 0 3px 8px rgba(0, 0, 0, 0.4);
+    cursor: pointer;
+    overflow: hidden;
+    transition: transform 0.15s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+  .variant-bay:hover {
+    border-color: rgba(160, 195, 240, 0.5);
+    transform: scale(1.02);
+  }
+  .variant-bay.selected {
+    border-color: var(--accent, #00e5ff);
+    box-shadow:
+      inset 0 0 18px color-mix(in srgb, var(--accent, #00e5ff) 25%, transparent),
+      0 0 16px color-mix(in srgb, var(--accent, #00e5ff) 45%, transparent);
+  }
+  .variant-bay canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  /* Bottom-Center Color Swatches */
+  #swatchBar {
+    position: absolute;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    border-radius: 999px;
+  }
+
+  .swatch-disc {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.2);
+    cursor: pointer;
+    position: relative;
+    transition: transform 0.15s ease, box-shadow 0.18s ease;
+    box-shadow: inset 0 3px 6px rgba(255,255,255,0.35), inset 0 -4px 8px rgba(0,0,0,0.6), 0 3px 8px rgba(0,0,0,0.6);
+  }
+  .swatch-disc:hover {
+    transform: scale(1.12);
+  }
+  .swatch-disc.active {
+    transform: scale(1.18);
+    border-color: #ffffff;
+    box-shadow:
+      inset 0 3px 6px rgba(255,255,255,0.45),
+      0 0 16px var(--sw-glow, #00e5ff);
+  }
+
+  /* Blast Door Transition Overlay */
+  #blastDoor {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+  }
+  .door-half {
+    flex: 1;
+    background:
+      repeating-linear-gradient(
+        -45deg,
+        #181e28,
+        #181e28 18px,
+        #131820 18px,
+        #131820 36px
+      );
+    border-bottom: 6px solid #ffab00;
+    box-shadow: inset 0 -10px 30px rgba(0,0,0,0.8);
+    transform: translateY(-105%);
+    transition: transform 0.42s cubic-bezier(0.7, 0, 0.2, 1);
+  }
+  .door-half.bottom {
+    border-bottom: none;
+    border-top: 6px solid #ffab00;
+    box-shadow: inset 0 10px 30px rgba(0,0,0,0.8);
+    transform: translateY(105%);
+  }
+  #blastDoor.closed .door-half.top { transform: translateY(0%); }
+  #blastDoor.closed .door-half.bottom { transform: translateY(0%); }
+
+  .hidden { display: none !important; }
+
+  /* Responsive Adjustments for smaller viewports */
+  @media (max-width: 960px) {
+    #variantPanel {
+      grid-template-columns: repeat(2, 102px);
+      grid-template-rows: repeat(3, 98px);
+      gap: 8px;
+      padding: 8px;
+    }
+    .cat-btn {
+      width: 48px;
+      height: 48px;
+    }
+    .swatch-disc {
+      width: 28px;
+      height: 28px;
+    }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="mainCanvas"></canvas>
+
+<div id="uiLayer">
+  <!-- Top Industrial Control Dock -->
+  <div id="topDock">
+    <div class="dock-group">
+      <button id="btnBackHangar" class="icon-btn hidden" aria-label="Hangar">
+        <!-- Wrench / Back SVG -->
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 12H5"/>
+          <path d="M11 18l-6-6 6-6"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Child Profile Chips -->
+    <div id="childrenBar"></div>
+
+    <!-- Right Controls -->
+    <div class="dock-group">
+      <button id="btnAddChild" class="icon-btn" aria-label="Add">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+          <line x1="12" y1="5" x2="12" y2="19"/>
+          <line x1="5" y1="12" x2="19" y2="12"/>
+        </svg>
+      </button>
+      <button id="btnRandom" class="icon-btn" aria-label="Random">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="3"/>
+          <circle cx="8.5" cy="8.5" r="1.3" fill="currentColor"/>
+          <circle cx="15.5" cy="8.5" r="1.3" fill="currentColor"/>
+          <circle cx="12" cy="12" r="1.3" fill="currentColor"/>
+          <circle cx="8.5" cy="15.5" r="1.3" fill="currentColor"/>
+          <circle cx="15.5" cy="15.5" r="1.3" fill="currentColor"/>
+        </svg>
+      </button>
+      <button id="btnAudio" class="icon-btn" aria-label="Audio">
+        <svg id="iconSoundOn" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+        </svg>
+        <svg id="iconSoundOff" class="hidden" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+          <line x1="23" y1="9" x2="17" y2="15"/>
+          <line x1="17" y1="9" x2="23" y2="15"/>
+        </svg>
+      </button>
+      <button id="btnLaunchFactory" class="icon-btn primary" aria-label="Launch">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 12h14"/>
+          <path d="M13 6l6 6-6 6"/>
+        </svg>
+      </button>
+      <button id="btnNewShift" class="icon-btn amber hidden" aria-label="Next Shift">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 12h14"/>
+          <path d="M13 6l6 6-6 6"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Hangar Controls -->
+  <div id="hangarUI">
+    <!-- Left Category Column -->
+    <div id="categoryColumn" class="metal-panel"></div>
+
+    <!-- Bottom-Center Color Swatches -->
+    <div id="swatchBar" class="metal-panel"></div>
+
+    <!-- Right 2x3 Variant Grid -->
+    <div id="variantPanel" class="metal-panel"></div>
+  </div>
+</div>
+
+<!-- Blast Door Transition -->
+<div id="blastDoor">
+  <div class="door-half top"></div>
+  <div class="door-half bottom"></div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================================
+     1. PROCEDURAL WEB AUDIO ENGINE
+     ========================================================================= */
+  class SoundEngine {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+    }
+
+    init() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) this.ctx = new AudioCtx();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume();
+      }
+    }
+
+    toggleMute() {
+      this.muted = !this.muted;
+      return this.muted;
+    }
+
+    // Metallic clank + pneumatic hiss when snapping a part
+    playAttach() {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+
+      // Metallic thud
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.exponentialRampToValueAtTime(48, now + 0.14);
+      gain.gain.setValueAtTime(0.32, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.17);
+
+      // Metallic clang overtone
+      const osc2 = this.ctx.createOscillator();
+      const gain2 = this.ctx.createGain();
+      osc2.type = 'square';
+      osc2.frequency.setValueAtTime(620, now);
+      osc2.frequency.exponentialRampToValueAtTime(240, now + 0.08);
+      gain2.gain.setValueAtTime(0.09, now);
+      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc2.connect(gain2).connect(this.ctx.destination);
+      osc2.start(now);
+      osc2.stop(now + 0.1);
+
+      // Pneumatic hiss
+      this.playNoise(0.18, 2600, 'highpass', 0.08, 0.04);
+    }
+
+    // Servo whir on UI switch
+    playServo() {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.linearRampToValueAtTime(360, now + 0.09);
+      gain.gain.setValueAtTime(0.05, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(700, now);
+      osc.connect(filter).connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.12);
+    }
+
+    // Weld / Spark crackle
+    playWeld() {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      this.playNoise(0.22, 3200, 'bandpass', 0.1, 0);
+    }
+
+    // Laser / Energy zap
+    playLaser() {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(980, now);
+      osc.frequency.exponentialRampToValueAtTime(160, now + 0.22);
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.25);
+    }
+
+    // Drill / Saw rev
+    playDrill() {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(110, now);
+      osc.frequency.linearRampToValueAtTime(260, now + 0.15);
+      osc.frequency.linearRampToValueAtTime(140, now + 0.3);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+      osc.connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.34);
+    }
+
+    // Thruster whoosh
+    playThruster() {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      this.playNoise(0.38, 520, 'lowpass', 0.16, 0);
+    }
+
+    // Factory Launch Chord
+    playLaunch() {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const freqs = [130.81, 196.0, 261.63, 329.63];
+      freqs.forEach((f, idx) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = idx % 2 === 0 ? 'sawtooth' : 'triangle';
+        osc.frequency.setValueAtTime(f * 0.96, now);
+        osc.frequency.exponentialRampToValueAtTime(f, now + 0.25);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.08, now + 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+        const flt = this.ctx.createBiquadFilter();
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(1400, now);
+        osc.connect(flt).connect(gain).connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.78);
+      });
+      this.playNoise(0.45, 400, 'lowpass', 0.14, 0);
+    }
+
+    playNoise(duration, freq, filterType, volume, delay = 0) {
+      const now = this.ctx.currentTime + delay;
+      const bufferSize = Math.floor(this.ctx.sampleRate * duration);
+      const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = buffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = filterType;
+      filter.frequency.setValueAtTime(freq, now);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      noise.connect(filter).connect(gain).connect(this.ctx.destination);
+      noise.start(now);
+      noise.stop(now + duration + 0.02);
+    }
+  }
+
+  const sfx = new SoundEngine();
+
+  /* =========================================================================
+     2. METALLIC COLOR PALETTES & CATEGORIES
+     ========================================================================= */
+  const PALETTES = [
+    { id: 0, primary: '#3a475a', light: '#687c96', dark: '#1c232e', accent: '#00e5ff', glow: '#00e5ff', trim: '#94a3b8' }, // Gunmetal Cyan
+    { id: 1, primary: '#474338', light: '#8a7a42', dark: '#211e18', accent: '#ffab00', glow: '#ffab00', trim: '#d4a017' }, // Hazard Amber
+    { id: 2, primary: '#4a2a33', light: '#8c3d4f', dark: '#211217', accent: '#ff2a55', glow: '#ff2a55', trim: '#cbd5e1' }, // Striker Crimson
+    { id: 3, primary: '#253b34', light: '#427362', dark: '#111c19', accent: '#00e676', glow: '#00e676', trim: '#86efac' }, // Stealth Emerald
+    { id: 4, primary: '#2b3e5e', light: '#5579b0', dark: '#131d2e', accent: '#3d8bff', glow: '#3d8bff', trim: '#bfdbfe' }, // Cobalt Chrome
+    { id: 5, primary: '#3d392e', light: '#9e8c58', dark: '#1c1a14', accent: '#ffd740', glow: '#ffd740', trim: '#fde68a' }  // Tactical Gold
+  ];
+
+  const CATEGORIES = [
+    { key: 'head', svg: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M5 10l2-5h10l2 5v6l-3 3H8l-3-3v-6z"/><path d="M8 11h8v2H8z" fill="currentColor"/><line x1="12" y1="5" x2="12" y2="2"/></svg>` },
+    { key: 'torso', svg: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 6l4-2h8l4 2-2 12-4 2h-4l-4-2L4 6z"/><circle cx="12" cy="11" r="2.5" fill="currentColor"/></svg>` },
+    { key: 'leftArm', svg: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M16 5h-5l-4 6 2 7 3-2 1-4 4-3V5z"/><circle cx="15" cy="7" r="1.5" fill="currentColor"/></svg>` },
+    { key: 'rightArm', svg: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M8 5h5l4 6-2 7-3-2-1-4-4-3V5z"/><circle cx="9" cy="7" r="1.5" fill="currentColor"/></svg>` },
+    { key: 'legs', svg: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M7 4h10v4H7z"/><path d="M8 8l-2 12h4l1-8h2l1 8h4L16 8"/></svg>` },
+    { key: 'back', svg: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M7 6l-4 6 4 6"/><path d="M17 6l4 6-4 6"/><rect x="8" y="5" width="8" height="14" rx="2"/></svg>` }
+  ];
+
+  /* =========================================================================
+     3. PARTICLE SYSTEM (SPARKS, STEAM, ARCS, FLAMES)
+     ========================================================================= */
+  class ParticleSystem {
+    constructor() {
+      this.particles = [];
+    }
+
+    spawnSparks(x, y, count = 14, color = '#ffcf5c', speed = 260) {
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = (0.3 + Math.random() * 0.9) * speed;
+        this.particles.push({
+          type: 'spark',
+          x, y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 60,
+          life: 0.35 + Math.random() * 0.45,
+          maxLife: 0.8,
+          size: 1.8 + Math.random() * 2.5,
+          color
+        });
+      }
+    }
+
+    spawnSteam(x, y, vx = 0, vy = -45) {
+      this.particles.push({
+        type: 'steam',
+        x, y,
+        vx: vx + (Math.random() - 0.5) * 18,
+        vy: vy - Math.random() * 20,
+        life: 1.2 + Math.random() * 0.8,
+        maxLife: 2.0,
+        size: 8 + Math.random() * 10,
+        color: 'rgba(200, 220, 240, 0.22)'
+      });
+    }
+
+    spawnRing(x, y, color = '#00e5ff', maxR = 65) {
+      this.particles.push({
+        type: 'ring',
+        x, y,
+        r: 8,
+        maxR,
+        life: 0.35,
+        maxLife: 0.35,
+        color
+      });
+    }
+
+    update(dt, floorY) {
+      for (let i = this.particles.length - 1; i >= 0; i--) {
+        const p = this.particles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          this.particles.splice(i, 1);
+          continue;
+        }
+        if (p.type === 'spark') {
+          p.vy += 680 * dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          if (floorY && p.y > floorY) {
+            p.y = floorY;
+            p.vy *= -0.45;
+            p.vx *= 0.72;
+          }
+        } else if (p.type === 'steam') {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.size += 14 * dt;
+        } else if (p.type === 'ring') {
+          p.r += (p.maxR - p.r) * Math.min(1, dt * 12);
+        }
+      }
+    }
+
+    draw(ctx) {
+      ctx.save();
+      for (const p of this.particles) {
+        const alpha = Math.max(0, p.life / p.maxLife);
+        if (p.type === 'spark') {
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = p.size;
+          ctx.lineCap = 'round';
+          ctx.globalAlpha = alpha;
+          ctx.shadowColor = p.color;
+          ctx.shadowBlur = 8;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - p.vx * 0.03, p.y - p.vy * 0.03);
+          ctx.stroke();
+        } else if (p.type === 'steam') {
+          ctx.fillStyle = p.color;
+          ctx.globalAlpha = alpha * 0.55;
+          ctx.shadowBlur = 0;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (p.type === 'ring') {
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 3 * alpha;
+          ctx.globalAlpha = alpha;
+          ctx.shadowColor = p.color;
+          ctx.shadowBlur = 14;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  /* =========================================================================
+     4. ULTRA-DETAILED INDUSTRIAL MECHA RENDERING HELPERS
+     ========================================================================= */
+  function metalGrad(ctx, x1, y1, x2, y2, pal, dark = false) {
+    const g = ctx.createLinearGradient(x1, y1, x2, y2);
+    if (dark) {
+      g.addColorStop(0, '#2a3240');
+      g.addColorStop(0.5, '#171c25');
+      g.addColorStop(1, '#0d1016');
+    } else {
+      g.addColorStop(0, pal.light);
+      g.addColorStop(0.45, pal.primary);
+      g.addColorStop(1, pal.dark);
+    }
+    return g;
+  }
+
+  function chromeGrad(ctx, x1, y1, x2, y2) {
+    const g = ctx.createLinearGradient(x1, y1, x2, y2);
+    g.addColorStop(0, '#eef4fa');
+    g.addColorStop(0.35, '#94a3b8');
+    g.addColorStop(0.65, '#475569');
+    g.addColorStop(1, '#cbd5e1');
+    return g;
+  }
+
+  function drawRivet(ctx, x, y, r = 2) {
+    ctx.fillStyle = '#0f131a';
+    ctx.beginPath();
+    ctx.arc(x, y + 0.6, r + 0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawBevelPoly(ctx, pts, fill, stroke = '#0b0e14', lineWidth = 1.6) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+
+    // Specular top-edge highlight
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    ctx.lineTo(pts[1][0], pts[1][1]);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawGlow(ctx, drawFn, color, blur = 12) {
+    ctx.save();
+    ctx.shadowColor = color;
+    ctx.shadowBlur = blur;
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    drawFn();
+    ctx.restore();
+  }
+
+  function drawHazardRect(ctx, x, y, w, h) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.fillStyle = '#eab308';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#111827';
+    for (let i = -h; i < w + h; i += 10) {
+      ctx.beginPath();
+      ctx.moveTo(x + i, y);
+      ctx.lineTo(x + i + 5, y);
+      ctx.lineTo(x + i - h + 5, y + h);
+      ctx.lineTo(x + i - h, y + h);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.strokeStyle = '#0b0e14';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(x, y, w, h);
+  }
+
+  function drawPiston(ctx, x1, y1, x2, y2, w = 5) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+    ctx.save();
+    ctx.translate(x1, y1);
+    ctx.rotate(ang);
+    // Outer cylinder
+    ctx.fillStyle = '#1e2633';
+    ctx.strokeStyle = '#090c10';
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(0, -w * 0.7, len * 0.55, w * 1.4);
+    ctx.strokeRect(0, -w * 0.7, len * 0.55, w * 1.4);
+    // Chrome inner rod
+    ctx.fillStyle = chromeGrad(ctx, 0, -w * 0.4, 0, w * 0.4);
+    ctx.fillRect(len * 0.5, -w * 0.38, len * 0.5, w * 0.76);
+    ctx.restore();
+  }
+
+  /* =========================================================================
+     5. 36 HYPER-DETAILED ROBOT PARTS RENDERER (6 PARTS x 6 VARIANTS)
+     ========================================================================= */
+  const PartRenderer = {
+    /* -------------------- HEADS (6 VARIANTS) -------------------- */
+    drawHead(ctx, variant, pal, t, action) {
+      const pulse = 0.75 + 0.25 * Math.sin(t * 5);
+      // Neck hydraulic stalk
+      drawPiston(ctx, -6, 12, -6, 2, 4);
+      drawPiston(ctx, 6, 12, 6, 2, 4);
+
+      switch (variant) {
+        case 0: // Cyber-Recon (stealth angular helmet, twin-slit visor, comms antenna)
+          // Side antenna
+          ctx.strokeStyle = '#94a3b8';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath(); ctx.moveTo(22, -6); ctx.lineTo(28, -32); ctx.stroke();
+          drawGlow(ctx, () => { ctx.beginPath(); ctx.arc(28, -32, 2.5, 0, Math.PI * 2); ctx.fill(); }, pal.glow, 8);
+          // Main angular stealth shell
+          drawBevelPoly(ctx, [[-20,-26],[20,-26],[27,-10],[22,8],[8,14],[-8,14],[-22,8],[-27,-10]], metalGrad(ctx, -25, -26, 25, 14, pal));
+          // Dark face plate
+          drawBevelPoly(ctx, [[-19,-14],[19,-14],[16,4],[0,9],[-16,4]], metalGrad(ctx, 0, -14, 0, 9, pal, true));
+          // Twin-slit glowing visor
+          drawGlow(ctx, () => {
+            ctx.beginPath();
+            ctx.moveTo(-16, -9); ctx.lineTo(-2, -6); ctx.lineTo(-4, -2); ctx.lineTo(-14, -4); ctx.closePath();
+            ctx.moveTo(16, -9); ctx.lineTo(2, -6); ctx.lineTo(4, -2); ctx.lineTo(14, -4); ctx.closePath();
+            ctx.fill();
+          }, pal.glow, 12 * pulse);
+          drawRivet(ctx, -16, -20, 1.5); drawRivet(ctx, 16, -20, 1.5);
+          break;
+
+        case 1: // Heavy Juggernaut (armored dome, tri-optic lenses, chin grille)
+          // Dome
+          ctx.fillStyle = metalGrad(ctx, -26, -30, 26, 12, pal);
+          ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(0, -10, 24, Math.PI, 0);
+          ctx.lineTo(24, 6); ctx.lineTo(14, 14); ctx.lineTo(-14, 14); ctx.lineTo(-24, 6);
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+          // Chin grille
+          ctx.fillStyle = '#11161f';
+          ctx.fillRect(-12, 2, 24, 9);
+          ctx.strokeStyle = '#475569'; ctx.lineWidth = 1.2;
+          for (let x = -8; x <= 8; x += 4) { ctx.beginPath(); ctx.moveTo(x, 2); ctx.lineTo(x, 11); ctx.stroke(); }
+          // Tri-optic camera lenses
+          const lenses = [[-11, -10, 4.5], [0, -13, 6], [11, -10, 4.5]];
+          lenses.forEach(([lx, ly, lr]) => {
+            ctx.fillStyle = '#0b0e14';
+            ctx.beginPath(); ctx.arc(lx, ly, lr + 2, 0, Math.PI * 2); ctx.fill();
+            drawGlow(ctx, () => { ctx.beginPath(); ctx.arc(lx, ly, lr, 0, Math.PI * 2); ctx.fill(); }, pal.glow, 10 * pulse);
+          });
+          drawRivet(ctx, -20, 0, 1.8); drawRivet(ctx, 20, 0, 1.8);
+          break;
+
+        case 2: // Striker Mech (sharp V-crest mecha helmet, angular visor, intake turbines)
+          // Side intake turbines
+          drawBevelPoly(ctx, [[-29,-16],[-20,-18],[-20,2],[-29,0]], metalGrad(ctx, -29, -16, -20, 2, pal, true));
+          drawBevelPoly(ctx, [[29,-16],[20,-18],[20,2],[29,0]], metalGrad(ctx, 20, -16, 29, 2, pal, true));
+          // Helmet core
+          drawBevelPoly(ctx, [[-18,-24],[18,-24],[22,-4],[14,13],[-14,13],[-22,-4]], metalGrad(ctx, -20, -24, 20, 13, pal));
+          // Sharp V-Crest
+          drawBevelPoly(ctx, [[0,-20],[-26,-36],[-18,-22],[0,-13],[18,-22],[26,-36]], chromeGrad(ctx, -26, -36, 26, -13));
+          // Angular visor
+          drawGlow(ctx, () => {
+            ctx.beginPath();
+            ctx.moveTo(-16, -8); ctx.lineTo(0, -4); ctx.lineTo(16, -8);
+            ctx.lineTo(13, -1); ctx.lineTo(0, 2); ctx.lineTo(-13, -1);
+            ctx.closePath(); ctx.fill();
+          }, pal.glow, 14 * pulse);
+          break;
+
+        case 3: // Gyro Drone Core (armored spherical iris-lens optic + side stabilizer fins)
+          // Stabilizer fins
+          drawBevelPoly(ctx, [[-32,-18],[-20,-14],[-20,-2],[-32,-6]], metalGrad(ctx, -32, -18, -20, -2, pal));
+          drawBevelPoly(ctx, [[32,-18],[20,-14],[20,-2],[32,-6]], metalGrad(ctx, 20, -18, 32, -2, pal));
+          // Outer armored ring
+          ctx.fillStyle = metalGrad(ctx, -22, -28, 22, 12, pal);
+          ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(0, -8, 21, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          // Recessed iris housing
+          ctx.fillStyle = '#0c1017';
+          ctx.beginPath(); ctx.arc(0, -8, 13, 0, Math.PI * 2); ctx.fill();
+          // Glowing iris core
+          const irisR = 7 + Math.sin(t * 4) * 1.5 + (action > 0 ? 2 : 0);
+          drawGlow(ctx, () => {
+            ctx.beginPath(); ctx.arc(0, -8, irisR, 0, Math.PI * 2); ctx.fill();
+          }, pal.glow, 16);
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath(); ctx.arc(-2, -10, 2.2, 0, Math.PI * 2); ctx.fill();
+          break;
+
+        case 4: // Titan Sentinel (armored knight faceplate, vertical plasma visor, dual top spotlights)
+          // Dual top spotlights
+          ctx.fillStyle = '#1e2633';
+          ctx.fillRect(-16, -33, 8, 9); ctx.fillRect(8, -33, 8, 9);
+          drawGlow(ctx, () => {
+            ctx.fillRect(-15, -32, 6, 4); ctx.fillRect(9, -32, 6, 4);
+          }, '#ffffff', 10);
+          // Knight armored shell
+          drawBevelPoly(ctx, [[-21,-24],[21,-24],[24,-2],[12,15],[-12,15],[-24,-2]], metalGrad(ctx, -22, -24, 22, 15, pal));
+          // Vertical + T-visor
+          drawGlow(ctx, () => {
+            ctx.fillRect(-15, -12, 30, 4.5);
+            ctx.fillRect(-3, -12, 6, 20);
+          }, pal.glow, 14 * pulse);
+          drawRivet(ctx, -16, 4, 1.8); drawRivet(ctx, 16, 4, 1.8);
+          break;
+
+        case 5: // Industrial Hazard (roll-cage dome, dual binoculars, rotating warning beacon)
+          // Rotating warning beacon on top
+          ctx.fillStyle = '#1c222d';
+          ctx.fillRect(-7, -33, 14, 7);
+          const beaconOn = Math.sin(t * 10) > 0;
+          drawGlow(ctx, () => {
+            ctx.beginPath(); ctx.arc(0, -34, 5, Math.PI, 0); ctx.fill();
+          }, beaconOn ? '#ffab00' : '#ff5500', beaconOn ? 18 : 6);
+          // Main chassis
+          drawBevelPoly(ctx, [[-22,-22],[22,-22],[24,6],[14,13],[-14,13],[-24,6]], metalGrad(ctx, -22, -22, 22, 13, pal));
+          drawHazardRect(ctx, -18, -21, 36, 6);
+          // Dual optical binoculars
+          [-10, 10].forEach(bx => {
+            ctx.fillStyle = '#11161f';
+            ctx.beginPath(); ctx.arc(bx, -5, 8.5, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1.6; ctx.stroke();
+            drawGlow(ctx, () => { ctx.beginPath(); ctx.arc(bx, -5, 4.8, 0, Math.PI * 2); ctx.fill(); }, pal.glow, 10);
+          });
+          break;
+      }
+    },
+
+    /* -------------------- TORSOS (6 VARIANTS) -------------------- */
+    drawTorso(ctx, variant, pal, t, action) {
+      const pulse = 0.75 + 0.25 * Math.sin(t * 4);
+      // Waist hydraulic core
+      ctx.fillStyle = '#141922';
+      ctx.fillRect(-20, 32, 40, 16);
+      drawPiston(ctx, -16, 30, -14, 48, 5);
+      drawPiston(ctx, 16, 30, 14, 48, 5);
+
+      switch (variant) {
+        case 0: // Arc Reactor Core
+          drawBevelPoly(ctx, [[-38,-36],[38,-36],[44,-12],[32,32],[-32,32],[-44,-12]], metalGrad(ctx, -40, -36, 40, 32, pal));
+          // Layered chest plates
+          drawBevelPoly(ctx, [[-34,-30],[-10,-30],[-14,12],[-30,18]], metalGrad(ctx, -34, -30, -10, 18, pal, true));
+          drawBevelPoly(ctx, [[34,-30],[10,-30],[14,12],[30,18]], metalGrad(ctx, 10, -30, 34, 18, pal, true));
+          // Spinning Arc Reactor
+          ctx.fillStyle = '#0b0e14';
+          ctx.beginPath(); ctx.arc(0, -6, 17, 0, Math.PI * 2); ctx.fill();
+          drawGlow(ctx, () => {
+            ctx.lineWidth = 3.5;
+            ctx.beginPath(); ctx.arc(0, -6, 11, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.arc(0, -6, 5.5, 0, Math.PI * 2); ctx.fill();
+          }, pal.glow, 16 * pulse);
+          // Spinning segments
+          ctx.save(); ctx.translate(0, -6); ctx.rotate(t * 2.5);
+          ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 2.5;
+          for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(14, 0); ctx.stroke(); }
+          ctx.restore();
+          drawRivet(ctx, -32, -24, 2); drawRivet(ctx, 32, -24, 2);
+          break;
+
+        case 1: // Exo-Cage Industrial
+          drawBevelPoly(ctx, [[-40,-34],[40,-34],[42,28],[28,34],[-28,34],[-42,28]], metalGrad(ctx, -40, -34, 40, 34, pal));
+          drawHazardRect(ctx, -34, -28, 68, 12);
+          // Vent grille
+          ctx.fillStyle = '#0f141c';
+          ctx.fillRect(-24, -10, 48, 28);
+          ctx.strokeStyle = '#475569'; ctx.lineWidth = 2;
+          for (let y = -5; y <= 14; y += 6) { ctx.beginPath(); ctx.moveTo(-20, y); ctx.lineTo(20, y); ctx.stroke(); }
+          // Tubular roll-cage bars
+          ctx.strokeStyle = chromeGrad(ctx, -38, -32, 38, 30);
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.moveTo(-36, -32); ctx.lineTo(-36, 26); ctx.lineTo(36, 26); ctx.lineTo(36, -32);
+          ctx.stroke();
+          // Pressure gauge glow
+          drawGlow(ctx, () => { ctx.beginPath(); ctx.arc(0, 4, 6, 0, Math.PI * 2); ctx.fill(); }, pal.glow, 10);
+          break;
+
+        case 2: // Stealth Carbon (V-angled titanium plates + glowing conduits)
+          drawBevelPoly(ctx, [[-42,-36],[42,-36],[34,12],[20,34],[-20,34],[-34,12]], metalGrad(ctx, -40, -36, 40, 34, pal, true));
+          drawBevelPoly(ctx, [[-36,-32],[0,-16],[36,-32],[28,0],[0,14],[-28,0]], metalGrad(ctx, -36, -32, 36, 14, pal));
+          // Glowing V conduits
+          drawGlow(ctx, () => {
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.moveTo(-28, -24); ctx.lineTo(0, -10); ctx.lineTo(28, -24);
+            ctx.moveTo(-18, 2); ctx.lineTo(0, 12); ctx.lineTo(18, 2);
+            ctx.stroke();
+          }, pal.glow, 14 * pulse);
+          break;
+
+        case 3: // Vanguard Mech (heavy layered chest, twin turbo intakes, chevron core)
+          drawBevelPoly(ctx, [[-44,-36],[44,-36],[40,26],[24,35],[-24,35],[-40,26]], metalGrad(ctx, -44, -36, 44, 35, pal));
+          // Twin turbo intake grilles
+          [-24, 10].forEach(gx => {
+            ctx.fillStyle = '#0c1017';
+            ctx.fillRect(gx, -24, 14, 24);
+            ctx.fillStyle = '#475569';
+            for (let y = -20; y < -2; y += 5) ctx.fillRect(gx + 2, y, 10, 2.5);
+          });
+          // Central glowing chevron
+          drawGlow(ctx, () => {
+            ctx.beginPath();
+            ctx.moveTo(-10, -14); ctx.lineTo(0, -24); ctx.lineTo(10, -14);
+            ctx.lineTo(6, -10); ctx.lineTo(0, -16); ctx.lineTo(-6, -10);
+            ctx.closePath(); ctx.fill();
+            ctx.fillRect(-5, -2, 10, 18);
+          }, pal.glow, 14 * pulse);
+          drawRivet(ctx, -36, -28, 2); drawRivet(ctx, 36, -28, 2);
+          drawRivet(ctx, -32, 20, 2); drawRivet(ctx, 32, 20, 2);
+          break;
+
+        case 4: // Tactical Modular (composite blocks + central chrome shock piston)
+          drawBevelPoly(ctx, [[-38,-34],[38,-34],[38,30],[-38,30]], metalGrad(ctx, -38, -34, 38, 30, pal, true));
+          // Left & Right armor blocks
+          drawBevelPoly(ctx, [[-35,-30],[-8,-30],[-8,24],[-35,24]], metalGrad(ctx, -35, -30, -8, 24, pal));
+          drawBevelPoly(ctx, [[8,-30],[35,-30],[35,24],[8,24]], metalGrad(ctx, 8, -30, 35, 24, pal));
+          // Central heavy chrome piston
+          drawPiston(ctx, 0, -28, 0, 28, 9);
+          // Status LEDs
+          drawGlow(ctx, () => {
+            ctx.fillRect(-28, -22, 14, 4);
+            ctx.fillRect(14, -22, 14, 4);
+          }, pal.glow, 10);
+          drawRivet(ctx, -28, 16, 2); drawRivet(ctx, 28, 16, 2);
+          break;
+
+        case 5: // Cyber-Chrome Alloy (curved aerospace plating + exposed glowing coolant tubes)
+          ctx.fillStyle = chromeGrad(ctx, -40, -35, 40, 35);
+          ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-36, -34); ctx.quadraticCurveTo(0, -42, 36, -34);
+          ctx.lineTo(40, 8); ctx.quadraticCurveTo(0, 42, -40, 8);
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+          // Exposed glowing coolant tubes
+          drawGlow(ctx, () => {
+            ctx.lineWidth = 4.5;
+            ctx.beginPath();
+            ctx.moveTo(-24, -22); ctx.quadraticCurveTo(-10, 0, -18, 20);
+            ctx.moveTo(24, -22); ctx.quadraticCurveTo(10, 0, 18, 20);
+            ctx.stroke();
+          }, pal.glow, 12 * pulse);
+          // Center power cell
+          drawBevelPoly(ctx, [[-10,-18],[10,-18],[12,14],[-12,14]], metalGrad(ctx, -10, -18, 10, 14, pal));
+          drawGlow(ctx, () => { ctx.fillRect(-5, -10, 10, 16); }, pal.glow, 12);
+          break;
+      }
+    },
+
+    /* -------------------- LEFT ARMS (6 VARIANTS) -------------------- */
+    drawLeftArm(ctx, variant, pal, t, action) {
+      // Shoulder Pauldron
+      drawBevelPoly(ctx, [[-18,-14],[14,-16],[16,12],[-14,16]], metalGrad(ctx, -18, -16, 16, 16, pal));
+      drawRivet(ctx, -10, -6, 1.8); drawRivet(ctx, 8, -6, 1.8);
+      // Upper arm hydraulic
+      drawPiston(ctx, -2, 8, -4, 34, 6);
+      // Elbow joint
+      ctx.fillStyle = '#1c2430'; ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(-4, 34, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // Forearm base
+      drawBevelPoly(ctx, [[-14,34],[6,34],[8,66],[-16,66]], metalGrad(ctx, -16, 34, 8, 66, pal));
+
+      ctx.save();
+      ctx.translate(-4, 68);
+      switch (variant) {
+        case 0: // Plasma Welder Torch
+          drawBevelPoly(ctx, [[-9,-2],[9,-2],[6,22],[-6,22]], metalGrad(ctx, -9, 0, 9, 22, pal, true));
+          // Cooling fins
+          ctx.fillStyle = '#94a3b8';
+          for (let y = 4; y <= 14; y += 5) ctx.fillRect(-10, y, 20, 2.5);
+          // Glowing electric arc tip
+          drawGlow(ctx, () => {
+            ctx.beginPath();
+            ctx.moveTo(-4, 22); ctx.lineTo(4, 22); ctx.lineTo(0, 32 + (action > 0 ? 10 : Math.sin(t * 18) * 3));
+            ctx.closePath(); ctx.fill();
+          }, '#40f0ff', action > 0 ? 22 : 12);
+          break;
+
+        case 1: // Hydraulic Power Claw (3-prong serrated pincer)
+          const open = 0.25 + Math.sin(t * 4) * 0.12 + (action > 0 ? 0.35 : 0);
+          ctx.fillStyle = chromeGrad(ctx, -12, 0, 12, 24);
+          ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 1.5;
+          // Left prong
+          ctx.save(); ctx.translate(-7, 2); ctx.rotate(open);
+          ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(-8,14); ctx.lineTo(-2,28); ctx.lineTo(4,16); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.restore();
+          // Right prong
+          ctx.save(); ctx.translate(7, 2); ctx.rotate(-open);
+          ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(8,14); ctx.lineTo(2,28); ctx.lineTo(-4,16); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.restore();
+          // Center piston
+          drawPiston(ctx, 0, -2, 0, 18, 4);
+          break;
+
+        case 2: // Kinetic Pile-Driver
+          const thrust = action > 0 ? 14 : Math.max(0, Math.sin(t * 6) * 5);
+          drawBevelPoly(ctx, [[-12,-2],[12,-2],[12,18],[-12,18]], metalGrad(ctx, -12, 0, 12, 18, pal, true));
+          drawGlow(ctx, () => { ctx.fillRect(-10, 4, 20, 3); ctx.fillRect(-10, 11, 20, 3); }, pal.glow, 10);
+          // Heavy ram head
+          drawBevelPoly(ctx, [[-14,18+thrust],[14,18+thrust],[10,30+thrust],[-10,30+thrust]], chromeGrad(ctx, -14, 18, 14, 30));
+          break;
+
+        case 3: // Precision Laser Cutter
+          drawBevelPoly(ctx, [[-8,-2],[8,-2],[5,28],[-5,28]], metalGrad(ctx, -8, 0, 8, 28, pal, true));
+          drawGlow(ctx, () => {
+            ctx.fillRect(-3, 6, 6, 16);
+            ctx.beginPath(); ctx.arc(0, 29, 4, 0, Math.PI * 2); ctx.fill();
+            if (action > 0) {
+              ctx.lineWidth = 3;
+              ctx.beginPath(); ctx.moveTo(0, 30); ctx.lineTo(0, 120); ctx.stroke();
+            }
+          }, pal.glow, 16);
+          break;
+
+        case 4: // Electro-Magnet Arm
+          drawBevelPoly(ctx, [[-13,-2],[13,-2],[15,16],[-15,16]], metalGrad(ctx, -14, 0, 14, 16, pal));
+          // Glowing electromagnetic coil rings
+          drawGlow(ctx, () => {
+            ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.ellipse(0, 20, 13, 4.5, 0, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.ellipse(0, 27, 9 + Math.sin(t * 8) * 2, 3.5, 0, 0, Math.PI * 2); ctx.stroke();
+          }, '#38bdf8', 16);
+          break;
+
+        case 5: // Rotary Titanium Saw
+          // Spark guard
+          ctx.fillStyle = '#1e2633';
+          ctx.beginPath(); ctx.arc(0, 14, 17, Math.PI, 0); ctx.fill();
+          // Spinning toothed blade
+          ctx.save();
+          ctx.translate(0, 16);
+          ctx.rotate(t * (action > 0 ? 22 : 9));
+          ctx.fillStyle = chromeGrad(ctx, -15, -15, 15, 15);
+          ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          const teeth = 12;
+          for (let i = 0; i < teeth * 2; i++) {
+            const a = (i / (teeth * 2)) * Math.PI * 2;
+            const r = i % 2 === 0 ? 16 : 11.5;
+            if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+            else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+          }
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = pal.accent;
+          ctx.beginPath(); ctx.arc(0, 0, 4.5, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+          break;
+      }
+      ctx.restore();
+    },
+
+    /* -------------------- RIGHT ARMS (6 VARIANTS) -------------------- */
+    drawRightArm(ctx, variant, pal, t, action) {
+      // Shoulder Pauldron
+      drawBevelPoly(ctx, [[-14,-16],[18,-14],[14,16],[-16,12]], metalGrad(ctx, -16, -16, 18, 16, pal));
+      drawRivet(ctx, -8, -6, 1.8); drawRivet(ctx, 10, -6, 1.8);
+      // Upper arm hydraulic
+      drawPiston(ctx, 2, 8, 4, 34, 6);
+      // Elbow joint
+      ctx.fillStyle = '#1c2430'; ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(4, 34, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // Forearm base
+      drawBevelPoly(ctx, [[-6,34],[14,34],[16,66],[-8,66]], metalGrad(ctx, -8, 34, 16, 66, pal));
+
+      ctx.save();
+      ctx.translate(4, 68);
+      switch (variant) {
+        case 0: // Cyber Mech Hand
+          drawBevelPoly(ctx, [[-10,-2],[10,-2],[11,14],[-11,14]], metalGrad(ctx, -10, 0, 10, 14, pal, true));
+          // Articulated fingers
+          ctx.fillStyle = chromeGrad(ctx, -10, 14, 10, 28);
+          for (let fx = -8; fx <= 8; fx += 5.3) {
+            ctx.fillRect(fx - 2, 13, 3.8, 13);
+          }
+          drawGlow(ctx, () => { ctx.fillRect(-6, 3, 12, 3); }, pal.glow, 8);
+          break;
+
+        case 1: // Turbo Spiral Drill
+          drawBevelPoly(ctx, [[-11,-2],[11,-2],[9,10],[-9,10]], metalGrad(ctx, -11, 0, 11, 10, pal, true));
+          // Spinning conical titanium auger
+          ctx.fillStyle = chromeGrad(ctx, -10, 10, 10, 38);
+          ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.moveTo(-9, 10); ctx.lineTo(9, 10); ctx.lineTo(0, 40); ctx.closePath(); ctx.fill(); ctx.stroke();
+          // Animated spiral grooves
+          const phase = (t * (action > 0 ? 18 : 7)) % 1;
+          ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 2;
+          for (let i = 0; i < 4; i++) {
+            const p = ((i + phase) / 4);
+            const y = 11 + p * 26;
+            const halfW = (1 - p) * 8.5;
+            ctx.beginPath(); ctx.moveTo(-halfW, y); ctx.lineTo(halfW, y + 3); ctx.stroke();
+          }
+          break;
+
+        case 2: // Hydraulic Cargo Clamp
+          drawHazardRect(ctx, -12, -2, 24, 9);
+          const grip = 0.2 + Math.sin(t * 3.5) * 0.1 + (action > 0 ? 0.3 : 0);
+          ctx.fillStyle = metalGrad(ctx, -14, 8, 14, 30, pal);
+          ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 1.5;
+          // Left jaw
+          ctx.save(); ctx.translate(-9, 7); ctx.rotate(grip);
+          ctx.fillRect(-4, 0, 6, 20); ctx.fillRect(-4, 16, 12, 5);
+          ctx.restore();
+          // Right jaw
+          ctx.save(); ctx.translate(9, 7); ctx.rotate(-grip);
+          ctx.fillRect(-2, 0, 6, 20); ctx.fillRect(-8, 16, 12, 5);
+          ctx.restore();
+          break;
+
+        case 3: // Pressurized Plasma/Rivet Cannon
+          drawBevelPoly(ctx, [[-12,-2],[12,-2],[10,24],[-10,24]], metalGrad(ctx, -12, 0, 12, 24, pal, true));
+          // Twin side canisters
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(-15, 2, 5, 16); ctx.fillRect(10, 2, 5, 16);
+          drawGlow(ctx, () => {
+            ctx.fillRect(-14, 5, 3, 10); ctx.fillRect(11, 5, 3, 10);
+            ctx.beginPath(); ctx.arc(0, 26, action > 0 ? 7 : 4.5, 0, Math.PI * 2); ctx.fill();
+          }, pal.glow, action > 0 ? 20 : 10);
+          break;
+
+        case 4: // Armored Blast Shield
+          drawBevelPoly(ctx, [[-18,-26],[18,-26],[22,12],[0,32],[-22,12]], metalGrad(ctx, -20, -26, 20, 32, pal));
+          // Holo-edge glow
+          drawGlow(ctx, () => {
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(-14, -20); ctx.lineTo(14, -20); ctx.lineTo(17, 10); ctx.lineTo(0, 26); ctx.lineTo(-17, 10);
+            ctx.closePath(); ctx.stroke();
+          }, pal.glow, 12);
+          drawRivet(ctx, -12, -14, 1.8); drawRivet(ctx, 12, -14, 1.8);
+          break;
+
+        case 5: // Rotary Torque Wrench
+          ctx.save();
+          ctx.translate(0, 14);
+          ctx.rotate(Math.sin(t * (action > 0 ? 14 : 4)) * 0.45);
+          ctx.fillStyle = chromeGrad(ctx, -14, -14, 14, 18);
+          ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(0, 6, 15, 0.25 * Math.PI, 0.75 * Math.PI, true);
+          ctx.lineTo(-6, 12); ctx.lineTo(-6, 2); ctx.lineTo(6, 2); ctx.lineTo(6, 12);
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+          drawGlow(ctx, () => { ctx.beginPath(); ctx.arc(0, -4, 4, 0, Math.PI * 2); ctx.fill(); }, pal.glow, 10);
+          ctx.restore();
+          break;
+      }
+      ctx.restore();
+    },
+
+    /* -------------------- LEGS / LOCOMOTION (6 VARIANTS) -------------------- */
+    drawLegs(ctx, variant, pal, t, moveSpeed) {
+      const walk = moveSpeed > 0.05 ? Math.sin(t * 7) * 14 * Math.min(1, moveSpeed) : 0;
+      const walk2 = moveSpeed > 0.05 ? Math.sin(t * 7 + Math.PI) * 14 * Math.min(1, moveSpeed) : 0;
+
+      // Pelvis block
+      drawBevelPoly(ctx, [[-24,-4],[24,-4],[18,14],[-18,14]], metalGrad(ctx, -24, -4, 24, 14, pal, true));
+
+      switch (variant) {
+        case 0: // Reverse-Joint Mecha Legs
+          [[-18, walk], [18, walk2]].forEach(([lx, wOff]) => {
+            ctx.save();
+            ctx.translate(lx, 10);
+            // Thigh angled back
+            drawBevelPoly(ctx, [[-9,0],[9,0],[13,26 + wOff * 0.3],[-5,26 + wOff * 0.3]], metalGrad(ctx, -10, 0, 13, 28, pal));
+            drawPiston(ctx, 0, 6, 4, 30 + wOff * 0.3, 5);
+            // Shin angled forward
+            drawBevelPoly(ctx, [[-4,24 + wOff * 0.3],[12,24 + wOff * 0.3],[7,56 + wOff * 0.4],[-9,56 + wOff * 0.4]], metalGrad(ctx, -9, 24, 12, 58, pal, true));
+            // Stabilizer foot
+            drawBevelPoly(ctx, [[-16,54 + wOff * 0.4],[14,54 + wOff * 0.4],[18,64 + wOff * 0.4],[-18,64 + wOff * 0.4]], metalGrad(ctx, -18, 54, 18, 64, pal));
+            ctx.restore();
+          });
+          break;
+
+        case 1: // Heavy Tank Treads
+          // Armored skirt
+          drawBevelPoly(ctx, [[-42,10],[42,10],[46,34],[-46,34]], metalGrad(ctx, -44, 10, 44, 34, pal));
+          drawHazardRect(ctx, -38, 14, 76, 8);
+          // Caterpillar track housing
+          ctx.fillStyle = '#11161f';
+          ctx.strokeStyle = '#07090d'; ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.roundRect(-48, 32, 96, 30, 15);
+          ctx.fill(); ctx.stroke();
+          // Animated bogie wheels
+          const wheelRot = t * (moveSpeed > 0.05 ? 9 : 0.8);
+          [-32, -11, 11, 32].forEach(wx => {
+            ctx.save(); ctx.translate(wx, 47); ctx.rotate(wheelRot);
+            ctx.fillStyle = chromeGrad(ctx, -10, -10, 10, 10);
+            ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(8, 0); ctx.moveTo(0, -8); ctx.lineTo(0, 8); ctx.stroke();
+            ctx.restore();
+          });
+          // Moving tread cleats
+          const treadOff = (t * (moveSpeed > 0.05 ? 45 : 4)) % 12;
+          ctx.fillStyle = '#475569';
+          for (let tx = -42 + treadOff; tx <= 40; tx += 12) {
+            ctx.fillRect(tx, 60, 6, 4);
+            ctx.fillRect(tx, 30, 6, 3);
+          }
+          break;
+
+        case 2: // 4-Wheel Cyber Rover
+          drawBevelPoly(ctx, [[-38,14],[38,14],[44,36],[-44,36]], metalGrad(ctx, -40, 14, 40, 36, pal));
+          drawPiston(ctx, -28, 12, -34, 44, 5);
+          drawPiston(ctx, 28, 12, 34, 44, 5);
+          const wRot = t * (moveSpeed > 0.05 ? 11 : 0.5);
+          [-34, 34].forEach(wx => {
+            ctx.save(); ctx.translate(wx, 46); ctx.rotate(wRot);
+            ctx.fillStyle = '#0f131a';
+            ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#334155'; ctx.lineWidth = 3; ctx.stroke();
+            ctx.fillStyle = chromeGrad(ctx, -10, -10, 10, 10);
+            ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.fill();
+            drawGlow(ctx, () => { ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill(); }, pal.glow, 10);
+            ctx.restore();
+          });
+          break;
+
+        case 3: // Quad Spider-Mech (4 articulated arachnid legs)
+          const scuttle = moveSpeed > 0.05 ? t * 11 : t * 2;
+          [[-1, 0], [-0.55, Math.PI], [0.55, 0], [1, Math.PI]].forEach(([dir, ph]) => {
+            const lift = Math.max(0, Math.sin(scuttle + ph)) * (moveSpeed > 0.05 ? 10 : 2);
+            const kneeX = dir * 38;
+            const kneeY = 14 - lift;
+            const footX = dir * 50;
+            const footY = 62 - lift * 0.5;
+            ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 9; ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(dir * 12, 10); ctx.lineTo(kneeX, kneeY); ctx.lineTo(footX, footY); ctx.stroke();
+            ctx.strokeStyle = pal.light; ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.moveTo(dir * 12, 10); ctx.lineTo(kneeX, kneeY); ctx.lineTo(footX, footY); ctx.stroke();
+            drawGlow(ctx, () => { ctx.beginPath(); ctx.arc(footX, footY, 3.5, 0, Math.PI * 2); ctx.fill(); }, pal.glow, 8);
+          });
+          break;
+
+        case 4: // Anti-Grav Hover Base
+          const hover = Math.sin(t * 5) * 4;
+          ctx.save(); ctx.translate(0, hover);
+          drawBevelPoly(ctx, [[-36,10],[36,10],[46,34],[-46,34]], metalGrad(ctx, -42, 10, 42, 34, pal));
+          drawBevelPoly(ctx, [[-30,34],[30,34],[24,44],[-24,44]], metalGrad(ctx, -30, 34, 30, 44, pal, true));
+          // Pulsing plasma down-thrusters & floating energy rings
+          drawGlow(ctx, () => {
+            ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.ellipse(0, 52, 34 + Math.sin(t * 8) * 3, 6, 0, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.ellipse(0, 60, 22 + Math.cos(t * 8) * 2, 4, 0, 0, Math.PI * 2); ctx.stroke();
+          }, pal.glow, 16);
+          ctx.restore();
+          break;
+
+        case 5: // Titan Pneumatic Walker
+          [[-20, walk], [20, walk2]].forEach(([lx, wOff]) => {
+            ctx.save(); ctx.translate(lx, 10);
+            // Heavy cylindrical leg
+            drawBevelPoly(ctx, [[-13,0],[13,0],[15,52 + wOff * 0.4],[-15,52 + wOff * 0.4]], metalGrad(ctx, -14, 0, 14, 52, pal));
+            // Knee shield
+            drawBevelPoly(ctx, [[-15,18 + wOff * 0.2],[15,18 + wOff * 0.2],[12,34 + wOff * 0.2],[-12,34 + wOff * 0.2]], chromeGrad(ctx, -15, 18, 15, 34));
+            // Hazard boot
+            drawHazardRect(ctx, -17, 50 + wOff * 0.4, 34, 14);
+            ctx.restore();
+          });
+          break;
+      }
+    },
+
+    /* -------------------- BACK / AUXILIARY MODULES (6 VARIANTS) -------------------- */
+    drawBack(ctx, variant, pal, t, action) {
+      const pulse = 0.75 + 0.25 * Math.sin(t * 6);
+      switch (variant) {
+        case 0: // Twin Jet Thrusters
+          [-38, 38].forEach(bx => {
+            const s = bx < 0 ? -1 : 1;
+            ctx.save(); ctx.translate(bx, -14); ctx.rotate(s * 0.22);
+            drawBevelPoly(ctx, [[-12,-24],[12,-24],[16,22],[-16,22]], metalGrad(ctx, -14, -24, 14, 22, pal, true));
+            // Animated plasma flame
+            const flen = 18 + Math.sin(t * 24) * 7 + (action > 0 ? 22 : 0);
+            drawGlow(ctx, () => {
+              ctx.beginPath(); ctx.moveTo(-10, 22); ctx.lineTo(10, 22); ctx.lineTo(0, 22 + flen); ctx.closePath(); ctx.fill();
+            }, pal.glow, 16);
+            ctx.restore();
+          });
+          break;
+
+        case 1: // Overhead Servo-Crane
+          ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(16, -26); ctx.lineTo(40, -64); ctx.lineTo(62, -46); ctx.stroke();
+          drawRivet(ctx, 40, -64, 3.5);
+          // Blinking scanner head
+          drawBevelPoly(ctx, [[54,-52],[70,-52],[68,-38],[56,-38]], metalGrad(ctx, 54, -52, 70, -38, pal));
+          drawGlow(ctx, () => { ctx.beginPath(); ctx.arc(62, -45, 4, 0, Math.PI * 2); ctx.fill(); }, pal.glow, 12 * pulse);
+          break;
+
+        case 2: // Energy Fin Wings
+          [-1, 1].forEach(dir => {
+            drawBevelPoly(ctx, [[dir*24,-24],[dir*86,-52],[dir*74,-10],[dir*24,6]], metalGrad(ctx, 0, -52, dir*86, 6, pal, true));
+            drawGlow(ctx, () => {
+              ctx.lineWidth = 3.5;
+              ctx.beginPath();
+              ctx.moveTo(dir * 32, -20); ctx.lineTo(dir * 78, -44);
+              ctx.moveTo(dir * 32, -8); ctx.lineTo(dir * 68, -16);
+              ctx.stroke();
+            }, pal.glow, 14 * pulse);
+          });
+          break;
+
+        case 3: // Dual Exhausts & Fusion Pack
+          [-32, 32].forEach(ex => {
+            ctx.fillStyle = chromeGrad(ctx, ex - 7, -64, ex + 7, 10);
+            ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 1.6;
+            ctx.fillRect(ex - 6, -62, 12, 68);
+            ctx.strokeRect(ex - 6, -62, 12, 68);
+            // Heat shield perforations
+            ctx.fillStyle = '#0f172a';
+            for (let y = -52; y <= -20; y += 9) ctx.fillRect(ex - 3, y, 6, 4);
+          });
+          break;
+
+        case 4: // Tactical Radar Array
+          // Dish on left shoulder
+          ctx.save(); ctx.translate(-40, -44); ctx.rotate(Math.sin(t * 2) * 0.3);
+          ctx.fillStyle = metalGrad(ctx, -18, -18, 18, 18, pal);
+          ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 1.8;
+          ctx.beginPath(); ctx.arc(0, 0, 18, Math.PI * 0.75, Math.PI * 1.85); ctx.closePath(); ctx.fill(); ctx.stroke();
+          drawGlow(ctx, () => { ctx.beginPath(); ctx.arc(4, -4, 3.5, 0, Math.PI * 2); ctx.fill(); }, pal.glow, 10);
+          ctx.restore();
+          // Dual comms antennas on right
+          ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.moveTo(30, -24); ctx.lineTo(36, -68); ctx.moveTo(38, -24); ctx.lineTo(48, -56); ctx.stroke();
+          drawGlow(ctx, () => { ctx.beginPath(); ctx.arc(36, -68, 3, 0, Math.PI * 2); ctx.fill(); }, '#ff2a55', 10 * pulse);
+          break;
+
+        case 5: // Heavy Power-Cell Rack
+          drawBevelPoly(ctx, [[-48,-36],[48,-36],[48,14],[-48,14]], metalGrad(ctx, -48, -36, 48, 14, pal, true));
+          [-38, -24, 24, 38].forEach(cx => {
+            ctx.fillStyle = '#0c1017';
+            ctx.fillRect(cx - 5, -30, 10, 38);
+            drawGlow(ctx, () => {
+              ctx.fillRect(cx - 3, -24, 6, 26);
+            }, pal.glow, 12 * pulse);
+          });
+          break;
+      }
+    }
+  };
+
+  /* =========================================================================
+     6. HIERARCHICAL ROBOT RENDERER
+     ========================================================================= */
+  function drawRobot(ctx, robot, x, y, scale, t, opts = {}) {
+    const pal = PALETTES[robot.color] || PALETTES[0];
+    const moveSpeed = opts.moveSpeed || 0;
+    const facing = opts.facing || 1;
+    const action = opts.action || 0; // > 0 when performing demo/overdrive
+    const recoil = opts.recoil || 0;
+
+    const breathe = Math.sin(t * 3.2) * 2.5;
+    const armSwing = moveSpeed > 0.05 ? Math.sin(t * 7) * 0.25 : Math.sin(t * 2.4) * 0.05;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale * facing, scale);
+
+    // Ground contact shadow
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(0, 106, 56, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Apply subtle recoil bounce on part attach
+    const sY = 1 - recoil * 0.08;
+    const sX = 1 + recoil * 0.06;
+    ctx.scale(sX, sY);
+
+    // 1. Back Module (behind torso)
+    ctx.save();
+    ctx.translate(0, -14 + breathe);
+    PartRenderer.drawBack(ctx, robot.back, pal, t, action);
+    ctx.restore();
+
+    // 2. Legs / Locomotion
+    ctx.save();
+    ctx.translate(0, 40);
+    PartRenderer.drawLegs(ctx, robot.legs, pal, t, moveSpeed);
+    ctx.restore();
+
+    // 3. Torso / Chassis
+    ctx.save();
+    ctx.translate(0, -4 + breathe);
+    PartRenderer.drawTorso(ctx, robot.torso, pal, t, action);
+    ctx.restore();
+
+    // 4. Head
+    ctx.save();
+    ctx.translate(0, -52 + breathe * 1.15);
+    ctx.rotate(Math.sin(t * 1.8) * 0.04);
+    PartRenderer.drawHead(ctx, robot.head, pal, t, action);
+    ctx.restore();
+
+    // 5. Left Arm
+    ctx.save();
+    ctx.translate(-48, -26 + breathe);
+    ctx.rotate(armSwing + (action > 0 ? -0.45 : 0));
+    PartRenderer.drawLeftArm(ctx, robot.leftArm, pal, t, action);
+    ctx.restore();
+
+    // 6. Right Arm
+    ctx.save();
+    ctx.translate(48, -26 + breathe);
+    ctx.rotate(-armSwing + (action > 0 ? 0.45 : 0));
+    PartRenderer.drawRightArm(ctx, robot.rightArm, pal, t, action);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  /* =========================================================================
+     7. APPLICATION STATE & MULTI-CHILD PROFILES
+     ========================================================================= */
+  const defaultNames = ['Макс', 'Аня', 'Лев', 'Софія', 'Артем', 'Міла', 'Данило', 'Кіра'];
+  let nextChildId = 1;
+
+  function createRobot(preset) {
+    return {
+      head: preset ? preset.head : Math.floor(Math.random() * 6),
+      torso: preset ? preset.torso : Math.floor(Math.random() * 6),
+      leftArm: preset ? preset.leftArm : Math.floor(Math.random() * 6),
+      rightArm: preset ? preset.rightArm : Math.floor(Math.random() * 6),
+      legs: preset ? preset.legs : Math.floor(Math.random() * 6),
+      back: preset ? preset.back : Math.floor(Math.random() * 6),
+      color: preset ? preset.color : Math.floor(Math.random() * 6)
+    };
+  }
+
+  const state = {
+    mode: 'hangar', // 'hangar' | 'factory'
+    activeCategory: 'head',
+    activeChildIndex: 0,
+    children: [
+      { id: nextChildId++, name: 'Макс', robot: createRobot({ head: 2, torso: 0, leftArm: 0, rightArm: 1, legs: 0, back: 0, color: 0 }) },
+      { id: nextChildId++, name: 'Аня',  robot: createRobot({ head: 3, torso: 5, leftArm: 3, rightArm: 4, legs: 4, back: 2, color: 2 }) },
+      { id: nextChildId++, name: 'Лев',  robot: createRobot({ head: 5, torso: 1, leftArm: 5, rightArm: 2, legs: 1, back: 3, color: 1 }) }
+    ],
+    hangarRecoil: 0,
+    hangarAction: 0,
+    hangarSwapX: 0,
+    spotlightChildId: null,
+    spotlightTimer: 0,
+    factoryShift: 1,
+    conveyorSpeed: 75,
+    conveyorBoost: 0
+  };
+
+  const particles = new ParticleSystem();
+
+  /* =========================================================================
+     8. HANGAR BACKGROUND & INTERACTION
+     ========================================================================= */
+  function drawHangarBackground(ctx, w, h, t) {
+    // Deep metallic hangar gradient
+    const bg = ctx.createRadialGradient(w * 0.48, h * 0.45, 40, w * 0.48, h * 0.5, Math.max(w, h) * 0.75);
+    bg.addColorStop(0, '#1e2838');
+    bg.addColorStop(0.55, '#111620');
+    bg.addColorStop(1, '#080b10');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Volumetric skylight beams
+    ctx.save();
+    for (let i = 0; i < 3; i++) {
+      const bx = w * (0.28 + i * 0.2);
+      const beam = ctx.createLinearGradient(bx, 0, bx - 60, h * 0.85);
+      beam.addColorStop(0, 'rgba(120, 190, 255, 0.08)');
+      beam.addColorStop(1, 'rgba(120, 190, 255, 0)');
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(bx - 30, 0); ctx.lineTo(bx + 50, 0);
+      ctx.lineTo(bx + 140, h * 0.85); ctx.lineTo(bx - 120, h * 0.85);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+
+    // Rotating wall exhaust fans
+    [w * 0.22, w * 0.72].forEach((fx, idx) => {
+      const fy = h * 0.34;
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.fillStyle = '#0c1018';
+      ctx.beginPath(); ctx.arc(0, 0, 44, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#263142'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.rotate(t * (idx === 0 ? 1.4 : -1.2));
+      ctx.fillStyle = '#1b2330';
+      for (let b = 0; b < 5; b++) {
+        ctx.rotate((Math.PI * 2) / 5);
+        ctx.fillRect(-5, -38, 10, 34);
+      }
+      ctx.restore();
+    });
+
+    // Overhead moving gantry crane
+    const craneX = w * 0.48 + Math.sin(t * 0.35) * (w * 0.16);
+    ctx.fillStyle = '#141a24';
+    ctx.fillRect(0, 62, w, 18);
+    ctx.fillStyle = '#253042';
+    ctx.fillRect(craneX - 42, 62, 84, 24);
+    drawHazardRect(ctx, craneX - 36, 78, 72, 6);
+
+    // Holographic floor grid
+    const floorY = h * 0.76;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(0, 229, 255, 0.11)';
+    ctx.lineWidth = 1;
+    for (let i = -8; i <= 8; i++) {
+      ctx.beginPath();
+      ctx.moveTo(w * 0.48 + i * 45, floorY);
+      ctx.lineTo(w * 0.48 + i * 160, h);
+      ctx.stroke();
+    }
+    for (let r = 0; r < 5; r++) {
+      const ry = floorY + r * r * 11;
+      ctx.beginPath(); ctx.moveTo(0, ry); ctx.lineTo(w, ry); ctx.stroke();
+    }
+    ctx.restore();
+
+    // Hydraulic Turntable Platform
+    const pal = PALETTES[state.children[state.activeChildIndex].robot.color];
+    const cx = w * 0.48;
+    const cy = h * 0.74;
+    ctx.save();
+    ctx.fillStyle = '#171e29';
+    ctx.strokeStyle = '#334155'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(cx, cy + 12, 165, 34, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    drawGlow(ctx, () => {
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.ellipse(cx, cy + 6, 148, 28, 0, 0, Math.PI * 2); ctx.stroke();
+    }, pal.glow, 14);
+    ctx.restore();
+  }
+
+  /* =========================================================================
+     9. LIVING MEGA-FACTORY SCENE & AUTONOMOUS ROBOTS
+     ========================================================================= */
+  const factory = {
+    agents: [],
+    crates: [],
+    steamTimer: 0,
+    craneX: 0.3,
+    shiftFlash: 0
+  };
+
+  function initFactoryAgents() {
+    const count = state.children.length;
+    factory.agents = state.children.map((child, idx) => {
+      const baseX = 0.14 + (count > 1 ? (idx / (count - 1)) * 0.72 : 0.36);
+      return {
+        childId: child.id,
+        x: baseX, // normalized 0..1
+        targetX: baseX,
+        y: 0.72 + (idx % 2) * 0.06,
+        facing: idx % 2 === 0 ? 1 : -1,
+        jobTimer: 1.5 + Math.random() * 2.5,
+        working: true,
+        actionTimer: 0,
+        sparkTimer: 0
+      };
+    });
+    factory.crates = [];
+    for (let i = 0; i < 6; i++) {
+      factory.crates.push({
+        x: (i / 6),
+        type: i % 3, // 0: metal crate, 1: energy core, 2: mecha chassis
+        glowColor: PALETTES[i % PALETTES.length].glow
+      });
+    }
+  }
+
+  function triggerNewShift() {
+    state.factoryShift++;
+    factory.shiftFlash = 1.0;
+    sfx.playLaunch();
+    factory.agents.forEach((a, idx) => {
+      a.targetX = 0.12 + Math.random() * 0.76;
+      a.actionTimer = 1.1;
+      a.working = false;
+    });
+    // Spawn extra glowing crates
+    for (let i = 0; i < 2; i++) {
+      factory.crates.push({
+        x: -0.08 * i,
+        type: Math.floor(Math.random() * 3),
+        glowColor: PALETTES[Math.floor(Math.random() * PALETTES.length)].glow
+      });
+    }
+  }
+
+  function updateFactory(dt, w, h) {
+    if (factory.shiftFlash > 0) factory.shiftFlash = Math.max(0, factory.shiftFlash - dt * 1.4);
+    if (state.conveyorBoost > 0) state.conveyorBoost = Math.max(0, state.conveyorBoost - dt * 0.6);
+    if (state.spotlightTimer > 0) state.spotlightTimer = Math.max(0, state.spotlightTimer - dt);
+
+    // Steam pipes
+    factory.steamTimer -= dt;
+    if (factory.steamTimer <= 0) {
+      factory.steamTimer = 0.35;
+      particles.spawnSteam(w * 0.18, h * 0.24, 15, -35);
+      particles.spawnSteam(w * 0.82, h * 0.26, -15, -35);
+    }
+
+    // Conveyor crates
+    const speed = (state.conveyorSpeed + state.conveyorBoost * 180) / Math.max(800, w);
+    for (const c of factory.crates) {
+      c.x += speed * dt;
+      if (c.x > 1.12) {
+        c.x = -0.1;
+        c.type = Math.floor(Math.random() * 3);
+        c.glowColor = PALETTES[Math.floor(Math.random() * PALETTES.length)].glow;
+      }
+    }
+
+    // Autonomous Robot AI
+    for (const ag of factory.agents) {
+      if (ag.actionTimer > 0) ag.actionTimer = Math.max(0, ag.actionTimer - dt);
+
+      const dx = ag.targetX - ag.x;
+      if (Math.abs(dx) > 0.012) {
+        ag.working = false;
+        ag.facing = dx > 0 ? 1 : -1;
+        ag.x += Math.sign(dx) * Math.min(Math.abs(dx), 0.14 * dt);
+      } else {
+        ag.working = true;
+        ag.jobTimer -= dt;
+        ag.sparkTimer -= dt;
+        if (ag.sparkTimer <= 0) {
+          ag.sparkTimer = 0.45 + Math.random() * 0.7;
+          const child = state.children.find(c => c.id === ag.childId);
+          if (child) {
+            const rx = ag.x * w + ag.facing * 42;
+            const ry = ag.y * h - 10;
+            const pal = PALETTES[child.robot.color];
+            particles.spawnSparks(rx, ry, 7, pal.glow, 180);
+          }
+        }
+        if (ag.jobTimer <= 0) {
+          ag.jobTimer = 2.2 + Math.random() * 3.0;
+          ag.targetX = 0.12 + Math.random() * 0.76;
+        }
+      }
+    }
+  }
+
+  function drawFactoryScene(ctx, w, h, t) {
+    // 1. Deep Factory Background
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#0c1018');
+    bg.addColorStop(0.55, '#151c28');
+    bg.addColorStop(1, '#090c12');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Glowing smelting furnaces in background
+    [0.16, 0.5, 0.84].forEach((fx, idx) => {
+      const x = w * fx;
+      const y = h * 0.44;
+      const glow = ctx.createRadialGradient(x, y, 10, x, y, 110);
+      glow.addColorStop(0, 'rgba(255, 130, 20, 0.35)');
+      glow.addColorStop(1, 'rgba(255, 100, 0, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(x - 110, y - 110, 220, 220);
+
+      // Furnace housing
+      ctx.fillStyle = '#121720';
+      ctx.fillRect(x - 42, y - 55, 84, 95);
+      ctx.fillStyle = '#ff7b00';
+      ctx.fillRect(x - 26, y - 20, 52, 26);
+      ctx.fillStyle = '#ffdf80';
+      ctx.fillRect(x - 18, y - 12, 36, 12);
+    });
+
+    // Overhead rail crane carrying steel beam
+    const cx = w * (0.5 + Math.sin(t * 0.4) * 0.32);
+    ctx.fillStyle = '#1b2330';
+    ctx.fillRect(0, 74, w, 16);
+    ctx.fillStyle = '#2d394d';
+    ctx.fillRect(cx - 38, 72, 76, 22);
+    ctx.strokeStyle = '#64748b'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(cx - 18, 94); ctx.lineTo(cx - 18, 148); ctx.moveTo(cx + 18, 94); ctx.lineTo(cx + 18, 148); ctx.stroke();
+    drawHazardRect(ctx, cx - 70, 146, 140, 16);
+
+    // 2. Conveyor Belt (Mid-ground)
+    const beltY = h * 0.62;
+    ctx.fillStyle = '#141923';
+    ctx.fillRect(0, beltY, w, 34);
+    drawHazardRect(ctx, 0, beltY + 30, w, 8);
+    // Moving belt rollers
+    const rollOff = (t * (state.conveyorSpeed + state.conveyorBoost * 180)) % 36;
+    ctx.fillStyle = '#2c374a';
+    for (let rx = -36 + rollOff; rx < w + 36; rx += 36) {
+      ctx.fillRect(rx, beltY + 4, 18, 22);
+    }
+
+    // Conveyor Cargo Crates
+    for (const c of factory.crates) {
+      const x = c.x * w;
+      const y = beltY;
+      if (c.type === 0) {
+        // Armored Metal Crate
+        ctx.fillStyle = '#253042'; ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 2;
+        ctx.fillRect(x - 26, y - 42, 52, 42); ctx.strokeRect(x - 26, y - 42, 52, 42);
+        drawHazardRect(ctx, x - 22, y - 36, 44, 7);
+      } else if (c.type === 1) {
+        // Glowing Energy Core
+        ctx.fillStyle = '#18202c';
+        ctx.fillRect(x - 18, y - 48, 36, 48);
+        drawGlow(ctx, () => { ctx.fillRect(x - 10, y - 38, 20, 28); }, c.glowColor, 14);
+      } else {
+        // Giant Unfinished Mecha Chassis
+        ctx.fillStyle = '#334155'; ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x - 32, y); ctx.lineTo(x - 26, y - 54); ctx.lineTo(x + 26, y - 54); ctx.lineTo(x + 32, y);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        drawGlow(ctx, () => { ctx.beginPath(); ctx.arc(x, y - 28, 8, 0, Math.PI * 2); ctx.fill(); }, c.glowColor, 12);
+      }
+    }
+
+    // 3. Factory Floor
+    ctx.fillStyle = '#10151e';
+    ctx.fillRect(0, beltY + 38, w, h - (beltY + 38));
+    ctx.strokeStyle = 'rgba(100, 130, 170, 0.14)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(0, h * 0.72); ctx.lineTo(w, h * 0.72); ctx.stroke();
+
+    // Shift overdrive flash
+    if (factory.shiftFlash > 0) {
+      ctx.fillStyle = `rgba(255, 171, 0, ${factory.shiftFlash * 0.18})`;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // 4. Draw All Children's Robots Simultaneously!
+    const baseScale = Math.min(0.88, Math.max(0.55, w / 1450));
+    // Sort by y for clean depth
+    const sorted = [...factory.agents].sort((a, b) => a.y - b.y);
+    for (const ag of sorted) {
+      const child = state.children.find(c => c.id === ag.childId);
+      if (!child) continue;
+      const rx = ag.x * w;
+      const ry = ag.y * h;
+      const pal = PALETTES[child.robot.color];
+
+      // Overhead spotlight if selected
+      if (state.spotlightChildId === child.id && state.spotlightTimer > 0) {
+        const spot = ctx.createLinearGradient(rx, 0, rx, ry + 90);
+        spot.addColorStop(0, `${pal.glow}44`);
+        spot.addColorStop(1, `${pal.glow}00`);
+        ctx.fillStyle = spot;
+        ctx.beginPath();
+        ctx.moveTo(rx - 30, 62); ctx.lineTo(rx + 30, 62);
+        ctx.lineTo(rx + 95, ry + 100); ctx.lineTo(rx - 95, ry + 100);
+        ctx.closePath(); ctx.fill();
+      }
+
+      drawRobot(ctx, child.robot, rx, ry, baseScale, t, {
+        moveSpeed: ag.working ? 0 : 1,
+        facing: ag.facing,
+        action: ag.actionTimer > 0 ? 1 : (ag.working ? 0.35 : 0)
+      });
+
+      // Sleek Holographic Nameplate above robot
+      ctx.save();
+      const plateY = ry - 108 * baseScale;
+      ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
+      const tw = ctx.measureText(child.name).width;
+      const pw = Math.max(54, tw + 20);
+      ctx.fillStyle = 'rgba(12, 16, 24, 0.85)';
+      ctx.strokeStyle = pal.glow;
+      ctx.lineWidth = 1.4;
+      ctx.shadowColor = pal.glow;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.roundRect(rx - pw / 2, plateY - 12, pw, 24, 6);
+      ctx.fill(); ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(child.name, rx, plateY);
+      ctx.restore();
+    }
+  }
+
+  /* =========================================================================
+     10. UI BUILDERS & LIVE VARIANT PREVIEW CANVASES
+     ========================================================================= */
+  const childrenBar = document.getElementById('childrenBar');
+  const categoryColumn = document.getElementById('categoryColumn');
+  const variantPanel = document.getElementById('variantPanel');
+  const swatchBar = document.getElementById('swatchBar');
+  const hangarUI = document.getElementById('hangarUI');
+  const btnBackHangar = document.getElementById('btnBackHangar');
+  const btnLaunchFactory = document.getElementById('btnLaunchFactory');
+  const btnNewShift = document.getElementById('btnNewShift');
+  const btnRandom = document.getElementById('btnRandom');
+  const btnAddChild = document.getElementById('btnAddChild');
+  const btnAudio = document.getElementById('btnAudio');
+  const blastDoor = document.getElementById('blastDoor');
+
+  let variantCanvases = [];
+
+  function renderChildrenBar() {
+    childrenBar.innerHTML = '';
+    state.children.forEach((child, idx) => {
+      const pal = PALETTES[child.robot.color];
+      const chip = document.createElement('div');
+      chip.className = 'child-chip' + (idx === state.activeChildIndex ? ' active' : '');
+      chip.style.setProperty('--chip-glow', pal.glow);
+
+      const led = document.createElement('span');
+      led.className = 'chip-led';
+      chip.appendChild(led);
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'chip-name';
+      nameSpan.textContent = child.name;
+      chip.appendChild(nameSpan);
+
+      // Inline edit helper
+      const startEdit = (e) => {
+        e.stopPropagation();
+        const input = document.createElement('input');
+        input.className = 'chip-input';
+        input.value = child.name;
+        input.maxLength = 14;
+        chip.replaceChild(input, nameSpan);
+        input.focus();
+        input.select();
+
+        const finish = () => {
+          const val = input.value.trim();
+          if (val) child.name = val;
+          renderChildrenBar();
+        };
+        input.addEventListener('blur', finish);
+        input.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') input.blur();
+        });
+      };
+
+      nameSpan.addEventListener('dblclick', startEdit);
+
+      // Pencil icon
+      const editBtn = document.createElement('button');
+      editBtn.className = 'chip-btn';
+      editBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`;
+      editBtn.addEventListener('click', startEdit);
+      chip.appendChild(editBtn);
+
+      // Remove button (if > 1 child)
+      if (state.children.length > 1) {
+        const delBtn = document.createElement('button');
+        delBtn.className = 'chip-btn del';
+        delBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+        delBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.children.splice(idx, 1);
+          if (state.activeChildIndex >= state.children.length) {
+            state.activeChildIndex = state.children.length - 1;
+          }
+          if (state.mode === 'factory') initFactoryAgents();
+          sfx.playServo();
+          syncAllUI();
+        });
+        chip.appendChild(delBtn);
+      }
+
+      chip.addEventListener('click', () => {
+        state.activeChildIndex = idx;
+        sfx.playServo();
+        if (state.mode === 'hangar') {
+          state.hangarSwapX = 90;
+          state.hangarRecoil = 0.8;
+          syncAllUI();
+        } else {
+          // Spotlight this child's robot in Factory mode
+          state.spotlightChildId = child.id;
+          state.spotlightTimer = 3.2;
+          const ag = factory.agents.find(a => a.childId === child.id);
+          if (ag) {
+            ag.actionTimer = 1.2;
+            particles.spawnRing(ag.x * mainCanvas.width, ag.y * mainCanvas.height, pal.glow, 85);
+            sfx.playLaser();
+          }
+          renderChildrenBar();
+        }
+      });
+
+      childrenBar.appendChild(chip);
+    });
+
+    btnAddChild.style.display = state.children.length >= 8 ? 'none' : 'flex';
+  }
+
+  function renderCategories() {
+    const pal = PALETTES[state.children[state.activeChildIndex].robot.color];
+    categoryColumn.innerHTML = '';
+    CATEGORIES.forEach(cat => {
+      const btn = document.createElement('button');
+      btn.className = 'cat-btn' + (state.activeCategory === cat.key ? ' active' : '');
+      btn.style.setProperty('--accent', pal.glow);
+      btn.innerHTML = cat.svg;
+      btn.addEventListener('click', () => {
+        state.activeCategory = cat.key;
+        sfx.playServo();
+        renderCategories();
+        renderVariantGrid();
+      });
+      categoryColumn.appendChild(btn);
+    });
+  }
+
+  function renderSwatches() {
+    const activeRobot = state.children[state.activeChildIndex].robot;
+    swatchBar.innerHTML = '';
+    PALETTES.forEach((pal, idx) => {
+      const disc = document.createElement('button');
+      disc.className = 'swatch-disc' + (activeRobot.color === idx ? ' active' : '');
+      disc.style.background = `radial-gradient(circle at 35% 30%, ${pal.glow}, ${pal.primary} 55%, ${pal.dark})`;
+      disc.style.setProperty('--sw-glow', pal.glow);
+      disc.addEventListener('click', () => {
+        activeRobot.color = idx;
+        state.hangarRecoil = 0.7;
+        sfx.playAttach();
+        particles.spawnSparks(mainCanvas.width * 0.48, mainCanvas.height * 0.5, 16, pal.glow, 240);
+        syncAllUI();
+      });
+      swatchBar.appendChild(disc);
+    });
+  }
+
+  function renderVariantGrid() {
+    const activeRobot = state.children[state.activeChildIndex].robot;
+    const pal = PALETTES[activeRobot.color];
+    const cat = state.activeCategory;
+    variantPanel.innerHTML = '';
+    variantCanvases = [];
+
+    for (let v = 0; v < 6; v++) {
+      const bay = document.createElement('div');
+      bay.className = 'variant-bay' + (activeRobot[cat] === v ? ' selected' : '');
+      bay.style.setProperty('--accent', pal.glow);
+
+      const c = document.createElement('canvas');
+      c.width = 160;
+      c.height = 152;
+      bay.appendChild(c);
+      variantCanvases.push({ canvas: c, variant: v });
+
+      bay.addEventListener('click', () => {
+        activeRobot[cat] = v;
+        state.hangarRecoil = 1.0;
+        sfx.playAttach();
+        particles.spawnSparks(mainCanvas.width * 0.48, mainCanvas.height * 0.48, 22, pal.glow, 280);
+        particles.spawnRing(mainCanvas.width * 0.48, mainCanvas.height * 0.48, pal.glow, 90);
+        renderVariantGrid();
+      });
+
+      variantPanel.appendChild(bay);
+    }
+    drawVariantPreviews(performance.now() * 0.001);
+  }
+
+  function drawVariantPreviews(t) {
+    if (state.mode !== 'hangar') return;
+    const activeRobot = state.children[state.activeChildIndex].robot;
+    const pal = PALETTES[activeRobot.color];
+    const cat = state.activeCategory;
+
+    for (const item of variantCanvases) {
+      const ctx = item.canvas.getContext('2d');
+      const w = item.canvas.width, h = item.canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      ctx.save();
+      ctx.translate(w / 2, h / 2);
+
+      if (cat === 'head') {
+        ctx.translate(0, 16); ctx.scale(1.65, 1.65);
+        PartRenderer.drawHead(ctx, item.variant, pal, t, 0);
+      } else if (cat === 'torso') {
+        ctx.translate(0, 4); ctx.scale(1.18, 1.18);
+        PartRenderer.drawTorso(ctx, item.variant, pal, t, 0);
+      } else if (cat === 'leftArm') {
+        ctx.translate(4, -36); ctx.scale(1.1, 1.1);
+        PartRenderer.drawLeftArm(ctx, item.variant, pal, t, 0);
+      } else if (cat === 'rightArm') {
+        ctx.translate(-4, -36); ctx.scale(1.1, 1.1);
+        PartRenderer.drawRightArm(ctx, item.variant, pal, t, 0);
+      } else if (cat === 'legs') {
+        ctx.translate(0, -32); ctx.scale(1.08, 1.08);
+        PartRenderer.drawLegs(ctx, item.variant, pal, t, 0.6);
+      } else if (cat === 'back') {
+        ctx.translate(0, 18); ctx.scale(0.85, 0.85);
+        PartRenderer.drawBack(ctx, item.variant, pal, t, 0);
+      }
+      ctx.restore();
+    }
+  }
+
+  function syncAllUI() {
+    renderChildrenBar();
+    renderCategories();
+    renderSwatches();
+    renderVariantGrid();
+  }
+
+  /* =========================================================================
+     11. MODE TRANSITIONS (BLAST DOOR) & CONTROLS
+     ========================================================================= */
+  function switchMode(newMode) {
+    blastDoor.classList.add('closed');
+    sfx.playLaunch();
+    setTimeout(() => {
+      state.mode = newMode;
+      const isFactory = newMode === 'factory';
+      hangarUI.classList.toggle('hidden', isFactory);
+      btnLaunchFactory.classList.toggle('hidden', isFactory);
+      btnRandom.classList.toggle('hidden', isFactory);
+      btnBackHangar.classList.toggle('hidden', !isFactory);
+      btnNewShift.classList.toggle('hidden', !isFactory);
+
+      if (isFactory) {
+        initFactoryAgents();
+      } else {
+        syncAllUI();
+      }
+      blastDoor.classList.remove('closed');
+    }, 450);
+  }
+
+  btnLaunchFactory.addEventListener('click', () => switchMode('factory'));
+  btnBackHangar.addEventListener('click', () => switchMode('hangar'));
+  btnNewShift.addEventListener('click', triggerNewShift);
+
+  btnRandom.addEventListener('click', () => {
+    state.children[state.activeChildIndex].robot = createRobot();
+    state.hangarRecoil = 1.0;
+    sfx.playAttach();
+    const pal = PALETTES[state.children[state.activeChildIndex].robot.color];
+    particles.spawnSparks(mainCanvas.width * 0.48, mainCanvas.height * 0.5, 28, pal.glow, 320);
+    syncAllUI();
+  });
+
+  btnAddChild.addEventListener('click', () => {
+    if (state.children.length >= 8) return;
+    const used = new Set(state.children.map(c => c.name));
+    const nextName = defaultNames.find(n => !used.has(n)) || `Бот ${state.children.length + 1}`;
+    state.children.push({ id: nextChildId++, name: nextName, robot: createRobot() });
+    state.activeChildIndex = state.children.length - 1;
+    sfx.playServo();
+    if (state.mode === 'factory') initFactoryAgents();
+    syncAllUI();
+  });
+
+  btnAudio.addEventListener('click', () => {
+    const muted = sfx.toggleMute();
+    document.getElementById('iconSoundOn').classList.toggle('hidden', muted);
+    document.getElementById('iconSoundOff').classList.toggle('hidden', !muted);
+  });
+
+  /* =========================================================================
+     12. CANVAS INTERACTIONS (CLICK ROBOTS / CONVEYOR)
+     ========================================================================= */
+  const mainCanvas = document.getElementById('mainCanvas');
+  const mainCtx = mainCanvas.getContext('2d');
+
+  mainCanvas.addEventListener('pointerdown', (e) => {
+    sfx.init();
+    const rect = mainCanvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+
+    if (state.mode === 'hangar') {
+      const rx = mainCanvas.width * 0.48;
+      const ry = mainCanvas.height * 0.52;
+      if (Math.hypot(px - rx, py - ry) < 170) {
+        state.hangarAction = 1.1;
+        state.hangarRecoil = 0.7;
+        const pal = PALETTES[state.children[state.activeChildIndex].robot.color];
+        particles.spawnSparks(rx, ry - 10, 26, pal.glow, 300);
+        particles.spawnRing(rx, ry, pal.glow, 110);
+        sfx.playDrill();
+        sfx.playLaser();
+      }
+    } else {
+      // Check if clicked any factory robot
+      let hitRobot = false;
+      for (const ag of factory.agents) {
+        const rx = ag.x * mainCanvas.width;
+        const ry = ag.y * mainCanvas.height;
+        if (Math.hypot(px - rx, py - ry) < 85) {
+          hitRobot = true;
+          ag.actionTimer = 1.4;
+          const child = state.children.find(c => c.id === ag.childId);
+          const pal = PALETTES[child ? child.robot.color : 0];
+          particles.spawnSparks(rx, ry - 20, 32, pal.glow, 340);
+          particles.spawnRing(rx, ry, pal.glow, 95);
+          sfx.playWeld();
+          sfx.playThruster();
+          break;
+        }
+      }
+      // Check if clicked conveyor belt
+      if (!hitRobot && Math.abs(py - mainCanvas.height * 0.63) < 42) {
+        state.conveyorBoost = 1.2;
+        factory.crates.push({
+          x: -0.05,
+          type: Math.floor(Math.random() * 3),
+          glowColor: PALETTES[Math.floor(Math.random() * PALETTES.length)].glow
+        });
+        particles.spawnSparks(px, py, 14, '#ffab00', 220);
+        sfx.playServo();
+      }
+    }
+  });
+
+  /* =========================================================================
+     13. MAIN 60FPS ANIMATION LOOP & RESIZE
+     ========================================================================= */
+  function resize() {
+    mainCanvas.width = window.innerWidth;
+    mainCanvas.height = window.innerHeight;
+  }
+  window.addEventListener('resize', resize);
+
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) * 0.001);
+    lastTime = now;
+    const t = now * 0.001;
+    const w = mainCanvas.width;
+    const h = mainCanvas.height;
+
+    if (state.mode === 'hangar') {
+      if (state.hangarRecoil > 0) state.hangarRecoil = Math.max(0, state.hangarRecoil - dt * 5);
+      if (state.hangarAction > 0) state.hangarAction = Math.max(0, state.hangarAction - dt);
+      if (state.hangarSwapX > 0.5) state.hangarSwapX *= Math.pow(0.001, dt); else state.hangarSwapX = 0;
+
+      drawHangarBackground(mainCtx, w, h, t);
+      const activeRobot = state.children[state.activeChildIndex].robot;
+      const robotScale = Math.min(1.65, Math.max(0.95, Math.min(w * 0.0013, h * 0.0021)));
+      drawRobot(mainCtx, activeRobot, w * 0.48 + state.hangarSwapX, h * 0.52, robotScale, t, {
+        action: state.hangarAction,
+        recoil: state.hangarRecoil
+      });
+
+      particles.update(dt, h * 0.76);
+      particles.draw(mainCtx);
+      drawVariantPreviews(t);
+    } else {
+      updateFactory(dt, w, h);
+      drawFactoryScene(mainCtx, w, h, t);
+      particles.update(dt, h * 0.86);
+      particles.draw(mainCtx);
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  window.onload = () => {
+    resize();
+    syncAllUI();
+    requestAnimationFrame(loop);
+  };
+})();
+</script>
+</body>
+</html>
