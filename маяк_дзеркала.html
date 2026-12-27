@@ -1,0 +1,1538 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Lighthouse Beam Logic</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body { width: 100vw; height: 100vh; overflow: hidden; background: #091324; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  /* ==========================================================================
+     CANVAS & HIGH-DPI SETUP
+     ========================================================================== */
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  let W = window.innerWidth;
+  let H = window.innerHeight;
+  let DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  /* ==========================================================================
+     PROCEDURAL WEB AUDIO API SOUND ENGINE
+     ========================================================================== */
+  const SFX = (() => {
+    let ac = null;
+    let muted = false;
+
+    function ensure() {
+      if (!ac) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) ac = new AudioCtx();
+      }
+      if (ac && ac.state === 'suspended') ac.resume();
+    }
+
+    function tone(freq, type, delay, dur, vol = 0.14, slide = null) {
+      if (muted) return;
+      ensure();
+      if (!ac) return;
+      const t0 = ac.currentTime + delay;
+      const o = ac.createOscillator();
+      const g = ac.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(freq, t0);
+      if (slide) o.frequency.exponentialRampToValueAtTime(slide, t0 + dur);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(vol, t0 + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      o.connect(g);
+      g.connect(ac.destination);
+      o.start(t0);
+      o.stop(t0 + dur + 0.04);
+    }
+
+    return {
+      isMuted: () => muted,
+      toggle: () => {
+        muted = !muted;
+        if (!muted) tone(620, 'triangle', 0, 0.08, 0.12);
+      },
+      click: () => tone(540, 'triangle', 0, 0.06, 0.1, 360),
+      mirrorPlace: () => {
+        tone(820, 'triangle', 0, 0.08, 0.11, 1180);
+        tone(260, 'sine', 0.02, 0.1, 0.08, 170);
+      },
+      mirrorClear: () => {
+        tone(340, 'sine', 0, 0.11, 0.1, 180);
+      },
+      lever: () => {
+        tone(190, 'sawtooth', 0, 0.09, 0.09, 280);
+        tone(420, 'triangle', 0.08, 0.08, 0.1, 300);
+      },
+      bounce: (n = 0) => {
+        // Pentatonic rising marimba/harp chimes
+        const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5, 1567.98];
+        const f = scale[Math.min(scale.length - 1, n)];
+        tone(f, 'triangle', 0, 0.22, 0.15);
+        tone(f * 2, 'sine', 0, 0.14, 0.05);
+      },
+      portal: () => {
+        tone(440, 'sine', 0, 0.22, 0.13, 880);
+        tone(660, 'triangle', 0.05, 0.22, 0.09, 1320);
+      },
+      win: () => {
+        // Sea-shanty brass fanfare + ship horn
+        tone(220, 'sawtooth', 0, 0.35, 0.09, 215);
+        const notes = [[523.25, 0.05, 0.14], [659.25, 0.18, 0.14], [783.99, 0.31, 0.16], [1046.5, 0.46, 0.42]];
+        notes.forEach(([f, d, l]) => {
+          tone(f, 'triangle', d, l, 0.16);
+          tone(f * 1.5, 'sine', d, l * 0.8, 0.06);
+        });
+      },
+      miss: () => {
+        // Comical low foghorn
+        tone(148, 'sawtooth', 0, 0.38, 0.11, 112);
+        tone(142, 'triangle', 0.03, 0.42, 0.12, 106);
+      }
+    };
+  })();
+
+  /* ==========================================================================
+     CONSTANTS & LEVEL CONFIGURATIONS
+     ========================================================================== */
+  const COL_LABELS = ['А', 'Б', 'В', 'Г', 'Д', 'Е', 'Ж', 'К'];
+  const DIRS = [
+    { dx: 1, dy: 0 },  // 0: East
+    { dx: 0, dy: 1 },  // 1: South
+    { dx: -1, dy: 0 }, // 2: West
+    { dx: 0, dy: -1 }  // 3: North
+  ];
+
+  // Reflect direction on '/' (0<->3, 1<->2) and '\' (0<->1, 2<->3)
+  function reflectDir(dir, mirror) {
+    if (mirror === '/') return [3, 2, 1, 0][dir];
+    if (mirror === '\\') return [1, 0, 3, 2][dir];
+    return dir;
+  }
+
+  const LEVEL_CFG = [
+    { cols: 5, rows: 4, minB: 2, maxB: 2, rocks: 0, portals: 0, decoys: 0, fixed: 0, cross: false, ships: 4 },
+    { cols: 6, rows: 5, minB: 3, maxB: 4, rocks: 3, portals: 0, decoys: 2, fixed: 0, cross: false, ships: 5 },
+    { cols: 7, rows: 5, minB: 4, maxB: 5, rocks: 5, portals: 0, decoys: 2, fixed: 1, cross: true,  ships: 5 },
+    { cols: 7, rows: 6, minB: 5, maxB: 6, rocks: 6, portals: 1, decoys: 2, fixed: 1, cross: true,  ships: 6 },
+    { cols: 8, rows: 6, minB: 6, maxB: 8, rocks: 8, portals: 2, decoys: 3, fixed: 2, cross: true,  ships: 6 }
+  ];
+
+  /* ==========================================================================
+     GAME STATE
+     ========================================================================== */
+  let gameMode = 'predict'; // 'predict' | 'build'
+  let difficulty = 0;       // 0..4 (displayed as 1..5)
+  let puzzle = null;        // Current generated puzzle object
+  let userMirrors = [];     // 2D array in build mode: null | '/' | '\'
+
+  let animState = 'idle';   // 'idle' | 'firing' | 'win' | 'miss'
+  let animTime = 0;
+  let beamTrace = null;     // { segments: [{x1,y1,x2,y2,event,portalId}], exit: {c,r,dir}, hitRock: bool }
+  let beamProgress = 0;
+  let lastSoundSeg = -1;
+  let selectedShipIdx = -1;
+
+  let keeperState = 'idle'; // 'idle' | 'firing' | 'win' | 'miss'
+  let hoverId = null;
+  let mouseX = -999, mouseY = -999;
+  let hitboxes = [];
+  let sparks = [];
+  let fireworks = [];
+  let puffs = [];
+
+  // Background ambient entities
+  const stars = Array.from({ length: 65 }, (_, i) => ({
+    x: ((i * 173.3) % 1),
+    y: ((i * 61.7) % 0.44),
+    r: i % 4 === 0 ? 2.1 : 1.2,
+    ph: i * 1.3
+  }));
+  const seagulls = Array.from({ length: 4 }, (_, i) => ({
+    x: i * 0.28,
+    y: 0.14 + (i % 3) * 0.07,
+    sp: 0.018 + i * 0.004,
+    ph: i * 2.1,
+    sc: 0.75 + (i % 2) * 0.3
+  }));
+
+  /* ==========================================================================
+     BEAM RAYCASTING SIMULATOR (EXACT GRID PHYSICS)
+     ========================================================================== */
+  function traceBeam(grid, cols, rows, startRow, portals) {
+    let c = 0, r = startRow, dir = 0; // Enters from left (West) heading East
+    const segments = [];
+    const visitedStates = new Set();
+    let curX = -0.5, curY = startRow + 0.5;
+    let steps = 0;
+    let bounces = 0;
+    let portalsUsed = new Set();
+
+    while (steps < 120) {
+      steps++;
+      if (c < 0 || c >= cols || r < 0 || r >= rows) {
+        return {
+          segments,
+          exit: { c, r, dir },
+          hitRock: false,
+          bounces,
+          portalsUsed: portalsUsed.size
+        };
+      }
+
+      const stateKey = `${c},${r},${dir}`;
+      if (visitedStates.has(stateKey)) {
+        return { segments, exit: null, hitRock: true, bounces, portalsUsed: portalsUsed.size };
+      }
+      visitedStates.add(stateKey);
+
+      const cell = grid[r][c];
+      const cx = c + 0.5, cy = r + 0.5;
+
+      if (cell && cell.type === 'rock') {
+        segments.push({ x1: curX, y1: curY, x2: cx - DIRS[dir].dx * 0.28, y2: cy - DIRS[dir].dy * 0.28, event: 'rock' });
+        return { segments, exit: null, hitRock: true, bounces, portalsUsed: portalsUsed.size };
+      }
+
+      if (cell && (cell.type === 'mirror' || cell.type === 'fixed')) {
+        segments.push({ x1: curX, y1: curY, x2: cx, y2: cy, event: 'mirror' });
+        dir = reflectDir(dir, cell.kind);
+        bounces++;
+        curX = cx; curY = cy;
+        c += DIRS[dir].dx;
+        r += DIRS[dir].dy;
+        continue;
+      }
+
+      if (cell && cell.type === 'portal') {
+        segments.push({ x1: curX, y1: curY, x2: cx, y2: cy, event: 'portal', portalId: cell.id });
+        portalsUsed.add(cell.id);
+        const pair = portals[cell.id];
+        const other = (pair[0].c === c && pair[0].r === r) ? pair[1] : pair[0];
+        curX = other.c + 0.5;
+        curY = other.r + 0.5;
+        c = other.c + DIRS[dir].dx;
+        r = other.r + DIRS[dir].dy;
+        continue;
+      }
+
+      // Open water cell: continue to next
+      const nc = c + DIRS[dir].dx;
+      const nr = r + DIRS[dir].dy;
+      if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) {
+        segments.push({
+          x1: curX, y1: curY,
+          x2: cx + DIRS[dir].dx * 0.55,
+          y2: cy + DIRS[dir].dy * 0.55,
+          event: 'exit'
+        });
+        return { segments, exit: { c: nc, r: nr, dir }, hitRock: false, bounces, portalsUsed: portalsUsed.size };
+      }
+      c = nc;
+      r = nr;
+    }
+    return { segments, exit: null, hitRock: true, bounces, portalsUsed: portalsUsed.size };
+  }
+
+  /* ==========================================================================
+     ENDLESS PATH-FIRST PROCEDURAL PUZZLE GENERATOR
+     ========================================================================== */
+  function randInt(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
+  function shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function generatePuzzle(diffIdx, mode) {
+    const cfg = LEVEL_CFG[diffIdx];
+    const { cols, rows } = cfg;
+
+    for (let attempt = 0; attempt < 260; attempt++) {
+      const grid = Array.from({ length: rows }, () => Array(cols).fill(null));
+      const startRow = randInt(0, rows - 1);
+      const portals = [];
+      const targetBounces = randInt(cfg.minB, cfg.maxB);
+      const usedCells = new Set();
+      const mirrorList = [];
+      let portalPairsPlaced = 0;
+
+      let c = 0, r = startRow, dir = 0;
+      let ok = true;
+
+      // Helper to step forward k cells along empty path
+      function canWalk(sc, sr, sdir, steps) {
+        let tc = sc, tr = sr;
+        for (let i = 0; i < steps; i++) {
+          if (tc < 0 || tc >= cols || tr < 0 || tr >= rows) return false;
+          if (grid[tr][tc] !== null) return false;
+          if (!cfg.cross && usedCells.has(`${tc},${tr}`)) return false;
+          tc += DIRS[sdir].dx;
+          tr += DIRS[sdir].dy;
+        }
+        return true;
+      }
+
+      // Decide at which bounce step(s) to insert a portal warp
+      const portalSteps = new Set();
+      if (cfg.portals >= 1) portalSteps.add(randInt(1, Math.max(1, targetBounces - 2)));
+      if (cfg.portals >= 2 && targetBounces >= 5) {
+        let ps2 = randInt(2, targetBounces - 1);
+        if (ps2 === [...portalSteps][0]) ps2 = Math.min(targetBounces - 1, ps2 + 1);
+        portalSteps.add(ps2);
+      }
+
+      for (let b = 0; b < targetBounces; b++) {
+        // Walk 1..max steps to place mirror (or portal first)
+        const maxDist = (dir === 0 || dir === 2) ? cols - 1 : rows - 1;
+        const dists = shuffle(Array.from({ length: maxDist }, (_, i) => i + 1));
+        let placedStep = false;
+
+        for (const d of dists) {
+          const mc = c + DIRS[dir].dx * (d - 1);
+          const mr = r + DIRS[dir].dy * (d - 1);
+          if (mc < 0 || mc >= cols || mr < 0 || mr >= rows) continue;
+          if (mc === 0 && mr === startRow && b === 0) continue; // Don't bounce immediately at entry
+          if (!canWalk(c, r, dir, d)) continue;
+          if (grid[mr][mc] !== null || usedCells.has(`${mc},${mr}`)) continue;
+
+          // Optional portal jump before this mirror
+          if (portalSteps.has(b) && portalPairsPlaced < cfg.portals) {
+            // Find a clean exit portal cell
+            let pExit = null;
+            for (let t = 0; t < 25; t++) {
+              const ec = randInt(1, cols - 2);
+              const er = randInt(0, rows - 1);
+              if (ec === mc && er === mr) continue;
+              if (ec === 0 && er === startRow) continue;
+              if (grid[er][ec] !== null || usedCells.has(`${ec},${er}`)) continue;
+              const nxc = ec + DIRS[dir].dx, nxr = er + DIRS[dir].dy;
+              if (nxc < 0 || nxc >= cols || nxr < 0 || nxr >= rows) continue;
+              if (grid[nxr][nxc] !== null) continue;
+              pExit = { c: ec, r: er };
+              break;
+            }
+            if (pExit) {
+              // Mark traversed cells
+              for (let k = 0; k < d; k++) usedCells.add(`${c + DIRS[dir].dx * k},${r + DIRS[dir].dy * k}`);
+              const pid = portals.length;
+              grid[mr][mc] = { type: 'portal', id: pid };
+              grid[pExit.r][pExit.c] = { type: 'portal', id: pid };
+              portals.push([{ c: mc, r: mr }, pExit]);
+              usedCells.add(`${pExit.c},${pExit.r}`);
+              portalPairsPlaced++;
+              c = pExit.c + DIRS[dir].dx;
+              r = pExit.r + DIRS[dir].dy;
+              placedStep = true;
+              b--; // Still need the mirror bounce
+              break;
+            }
+          }
+
+          // Choose '/' or '\' mirror
+          const kinds = shuffle(['/', '\\']);
+          let chosenKind = null;
+          for (const k of kinds) {
+            const nd = reflectDir(dir, k);
+            const nc = mc + DIRS[nd].dx, nr = mr + DIRS[nd].dy;
+            // Ensure next cell is inside grid (unless it's the final bounce)
+            if (b < targetBounces - 1) {
+              if (nc >= 0 && nc < cols && nr >= 0 && nr < rows && grid[nr][nc] === null) {
+                chosenKind = k;
+                break;
+              }
+            } else {
+              chosenKind = k;
+              break;
+            }
+          }
+          if (!chosenKind) continue;
+
+          for (let k = 0; k < d; k++) usedCells.add(`${c + DIRS[dir].dx * k},${r + DIRS[dir].dy * k}`);
+          grid[mr][mc] = { type: 'mirror', kind: chosenKind };
+          mirrorList.push({ c: mc, r: mr, kind: chosenKind });
+          dir = reflectDir(dir, chosenKind);
+          c = mc + DIRS[dir].dx;
+          r = mr + DIRS[dir].dy;
+          placedStep = true;
+          break;
+        }
+
+        if (!placedStep) { ok = false; break; }
+      }
+
+      if (!ok || portalPairsPlaced < cfg.portals) continue;
+
+      // Verify clean exit to perimeter
+      const verify = traceBeam(grid, cols, rows, startRow, portals);
+      if (!verify.exit || verify.hitRock || verify.bounces < cfg.minB) continue;
+      if (verify.portalsUsed < cfg.portals) continue;
+      // Avoid exiting right back into the lighthouse entrance!
+      if (verify.exit.c === -1 && verify.exit.r === startRow) continue;
+
+      // Mark final leg cells as used so rocks/decoys don't block the solution
+      // (Re-trace cells along solution)
+      const solCells = new Set(usedCells);
+      {
+        let tc = 0, tr = startRow, td = 0, guard = 0;
+        while (tc >= 0 && tc < cols && tr >= 0 && tr < rows && guard++ < 100) {
+          solCells.add(`${tc},${tr}`);
+          const cell = grid[tr][tc];
+          if (cell && (cell.type === 'mirror' || cell.type === 'fixed')) {
+            td = reflectDir(td, cell.kind);
+          } else if (cell && cell.type === 'portal') {
+            const pair = portals[cell.id];
+            const other = (pair[0].c === tc && pair[0].r === tr) ? pair[1] : pair[0];
+            tc = other.c; tr = other.r;
+            solCells.add(`${tc},${tr}`);
+          }
+          tc += DIRS[td].dx; tr += DIRS[td].dy;
+        }
+      }
+
+      // Place Sea Rocks on unused cells
+      let rocksPlaced = 0;
+      for (let t = 0; t < 80 && rocksPlaced < cfg.rocks; t++) {
+        const rc = randInt(0, cols - 1), rr = randInt(0, rows - 1);
+        if (grid[rr][rc] === null && !solCells.has(`${rc},${rr}`)) {
+          grid[rr][rc] = { type: 'rock' };
+          rocksPlaced++;
+        }
+      }
+
+      // Mode-specific setup
+      let parMirrors = mirrorList.length;
+      if (mode === 'predict') {
+        // Add decoy mirrors on unused cells
+        let decoysPlaced = 0;
+        for (let t = 0; t < 60 && decoysPlaced < cfg.decoys; t++) {
+          const dc = randInt(0, cols - 1), dr = randInt(0, rows - 1);
+          if (grid[dr][dc] === null && !solCells.has(`${dc},${dr}`)) {
+            grid[dr][dc] = { type: 'mirror', kind: Math.random() < 0.5 ? '/' : '\\' };
+            decoysPlaced++;
+          }
+        }
+      } else {
+        // Build mode: keep cfg.fixed mirrors as riveted bronze 'fixed', remove the rest for player to place
+        const fixedSet = new Set();
+        const indices = shuffle(mirrorList.map((_, i) => i));
+        for (let i = 0; i < Math.min(cfg.fixed, mirrorList.length - 1); i++) {
+          fixedSet.add(indices[i]);
+        }
+        mirrorList.forEach((m, i) => {
+          if (fixedSet.has(i)) grid[m.r][m.c] = { type: 'fixed', kind: m.kind };
+          else grid[m.r][m.c] = null;
+        });
+        parMirrors = mirrorList.length - fixedSet.size;
+
+        // Guarantee Build puzzle does NOT already hit target with 0 player mirrors
+        const emptyCheck = traceBeam(grid, cols, rows, startRow, portals);
+        if (emptyCheck.exit && emptyCheck.exit.c === verify.exit.c && emptyCheck.exit.r === verify.exit.r) {
+          continue;
+        }
+      }
+
+      // Build perimeter ship slots
+      const targetExit = verify.exit;
+      const ships = [];
+      if (mode === 'predict') {
+        const allSlots = [];
+        // Right edge
+        for (let rr = 0; rr < rows; rr++) allSlots.push({ c: cols, r: rr, side: 'R' });
+        // Top edge
+        for (let cc = 0; cc < cols; cc++) allSlots.push({ c: cc, r: -1, side: 'T' });
+        // Bottom edge
+        for (let cc = 0; cc < cols; cc++) allSlots.push({ c: cc, r: rows, side: 'B' });
+        // Left edge (excluding lighthouse row)
+        for (let rr = 0; rr < rows; rr++) if (rr !== startRow) allSlots.push({ c: -1, r: rr, side: 'L' });
+
+        const trueSlot = allSlots.find(s => s.c === targetExit.c && s.r === targetExit.r) || targetExit;
+        const others = shuffle(allSlots.filter(s => !(s.c === trueSlot.c && s.r === trueSlot.r)));
+        const picked = [trueSlot, ...others.slice(0, cfg.ships - 1)];
+        shuffle(picked);
+        picked.forEach((s, idx) => {
+          ships.push({ ...s, num: idx + 1, isTarget: (s.c === trueSlot.c && s.r === trueSlot.r) });
+        });
+      } else {
+        ships.push({ ...targetExit, num: 0, isTarget: true });
+      }
+
+      return {
+        cols, rows, startRow, grid, portals, ships, targetExit, parMirrors
+      };
+    }
+
+    // Ultra-safe deterministic fallback (Level 1 style)
+    const grid = Array.from({ length: 4 }, () => Array(5).fill(null));
+    grid[1][3] = mode === 'predict' ? { type: 'mirror', kind: '\\' } : null;
+    grid[3][3] = mode === 'predict' ? { type: 'mirror', kind: '\\' } : null;
+    return {
+      cols: 5, rows: 4, startRow: 1, grid, portals: [],
+      targetExit: { c: 5, r: 3, dir: 0 },
+      parMirrors: 2,
+      ships: mode === 'predict'
+        ? [{ c: 5, r: 0, num: 1, isTarget: false }, { c: 5, r: 3, num: 2, isTarget: true }, { c: 2, r: -1, num: 3, isTarget: false }, { c: 1, r: 4, num: 4, isTarget: false }]
+        : [{ c: 5, r: 3, num: 0, isTarget: true }]
+    };
+  }
+
+  function startNewPuzzle() {
+    puzzle = generatePuzzle(difficulty, gameMode);
+    userMirrors = Array.from({ length: puzzle.rows }, () => Array(puzzle.cols).fill(null));
+    animState = 'idle';
+    animTime = 0;
+    beamTrace = null;
+    beamProgress = 0;
+    lastSoundSeg = -1;
+    selectedShipIdx = -1;
+    keeperState = 'idle';
+  }
+
+  function getCombinedGrid() {
+    const g = puzzle.grid.map(row => row.slice());
+    if (gameMode === 'build') {
+      for (let r = 0; r < puzzle.rows; r++) {
+        for (let c = 0; c < puzzle.cols; c++) {
+          if (!g[r][c] && userMirrors[r][c]) {
+            g[r][c] = { type: 'mirror', kind: userMirrors[r][c], user: true };
+          }
+        }
+      }
+    }
+    return g;
+  }
+
+  function fireBeam(shipIdx = -1) {
+    if (animState === 'firing' || animState === 'win') return;
+    SFX.lever();
+    selectedShipIdx = shipIdx;
+    const g = getCombinedGrid();
+    beamTrace = traceBeam(g, puzzle.cols, puzzle.rows, puzzle.startRow, puzzle.portals);
+    animState = 'firing';
+    animTime = 0;
+    beamProgress = 0;
+    lastSoundSeg = -1;
+    keeperState = 'firing';
+  }
+
+  /* ==========================================================================
+     PARTICLE EFFECTS
+     ========================================================================== */
+  function spawnSparks(x, y, col = '#ffe875', count = 14) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 1.5 + Math.random() * 4.5;
+      sparks.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: 2 + Math.random() * 3, col, life: 1 });
+    }
+  }
+
+  function spawnFireworks(x, y) {
+    const cols = ['#ffe45e', '#ff8c42', '#5ce1e6', '#ff6b9d', '#7bed9f', '#ffffff'];
+    for (let b = 0; b < 3; b++) {
+      const bx = x + (Math.random() - 0.5) * 140;
+      const by = y - 40 - Math.random() * 90;
+      const col = cols[b * 2 % cols.length];
+      for (let i = 0; i < 26; i++) {
+        const a = (i / 26) * Math.PI * 2 + Math.random() * 0.2;
+        const sp = 2 + Math.random() * 5.5;
+        fireworks.push({ x: bx, y: by, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, col, r: 3 + Math.random() * 2.5, life: 1 });
+      }
+    }
+  }
+
+  function spawnComicPuff(x, y) {
+    for (let i = 0; i < 8; i++) {
+      const dir = i % 2 === 0 ? -1 : 1;
+      puffs.push({ x: x + dir * 18, y, vx: dir * (1.2 + Math.random() * 2), vy: -0.8 - Math.random() * 1.4, r: 6 + Math.random() * 6, life: 1 });
+    }
+  }
+
+  /* ==========================================================================
+     DRAWING HELPERS
+     ========================================================================== */
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawRivet(x, y, r = 5) {
+    const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, 1, x, y, r);
+    g.addColorStop(0, '#fff2bd');
+    g.addColorStop(0.6, '#b87e22');
+    g.addColorStop(1, '#4d2d07');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+
+  /* ==========================================================================
+     LAYOUT METRICS (RESPONSIVE WIDESCREEN)
+     ========================================================================== */
+  function getLayout() {
+    const topBarH = 68;
+    const leftZoneW = Math.max(210, Math.min(310, W * 0.235));
+    const padR = 64, padT = 56, padB = 64, padL = 56;
+    const availW = W - leftZoneW - padL - padR;
+    const availH = H - topBarH - padT - padB;
+    const cell = Math.floor(Math.min(availW / puzzle.cols, availH / puzzle.rows));
+    const gridW = cell * puzzle.cols;
+    const gridH = cell * puzzle.rows;
+    const gx = leftZoneW + padL + (availW - gridW) / 2;
+    const gy = topBarH + padT + (availH - gridH) / 2;
+    return { topBarH, leftZoneW, cell, gx, gy, gridW, gridH };
+  }
+
+  /* ==========================================================================
+     LIVING ATMOSPHERIC TWILIGHT OCEAN BACKGROUND
+     ========================================================================== */
+  function drawBackground(t) {
+    // Deep indigo-to-amber dusk sky
+    const sky = ctx.createLinearGradient(0, 0, 0, H * 0.72);
+    sky.addColorStop(0, '#0a162b');
+    sky.addColorStop(0.45, '#193254');
+    sky.addColorStop(0.78, '#4a435e');
+    sky.addColorStop(1, '#c97848');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    // Twinkling stars
+    stars.forEach(s => {
+      const a = 0.25 + 0.65 * Math.abs(Math.sin(t * 1.6 + s.ph));
+      ctx.fillStyle = `rgba(255, 248, 215, ${a})`;
+      ctx.beginPath();
+      ctx.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Warm setting sun glow near horizon
+    const sunX = W * 0.56, sunY = H * 0.64;
+    const sg = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, W * 0.32);
+    sg.addColorStop(0, 'rgba(255, 200, 110, 0.35)');
+    sg.addColorStop(0.5, 'rgba(217, 118, 66, 0.14)');
+    sg.addColorStop(1, 'transparent');
+    ctx.fillStyle = sg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Drifting dusk clouds
+    ctx.fillStyle = 'rgba(255, 224, 194, 0.08)';
+    for (let i = 0; i < 4; i++) {
+      const cx = ((t * (7 + i * 2.5) + i * 380) % (W + 300)) - 150;
+      const cy = H * (0.14 + i * 0.075);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 34, 0, Math.PI * 2);
+      ctx.arc(cx + 34, cy - 10, 42, 0, Math.PI * 2);
+      ctx.arc(cx + 74, cy, 30, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Gliding seagulls
+    ctx.strokeStyle = 'rgba(20, 28, 44, 0.55)';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    seagulls.forEach(g => {
+      const gx = ((g.x + t * g.sp) % 1.15 - 0.08) * W;
+      const gy = g.y * H + Math.sin(t * 2.2 + g.ph) * 10;
+      const flap = Math.sin(t * 5.2 + g.ph) * 6 * g.sc;
+      ctx.beginPath();
+      ctx.moveTo(gx - 12 * g.sc, gy + flap);
+      ctx.quadraticCurveTo(gx - 5 * g.sc, gy - 5 * g.sc, gx, gy);
+      ctx.quadraticCurveTo(gx + 5 * g.sc, gy - 5 * g.sc, gx + 12 * g.sc, gy + flap);
+      ctx.stroke();
+    });
+
+    // Gently rolling animated ocean waves
+    const waveCols = ['#0f2d47', '#0a2238', '#071829'];
+    for (let layer = 0; layer < 3; layer++) {
+      ctx.fillStyle = waveCols[layer];
+      ctx.beginPath();
+      const baseY = H * (0.64 + layer * 0.11);
+      ctx.moveTo(0, H);
+      for (let x = 0; x <= W; x += 28) {
+        const y = baseY + Math.sin(x * 0.007 + t * (1.1 + layer * 0.35) + layer * 2.1) * (8 + layer * 3);
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  /* ==========================================================================
+     STONE LIGHTHOUSE + FUNNY KEEPER ON LEFT CLIFF
+     ========================================================================== */
+  function drawLighthouseAndKeeper(lay, t) {
+    const lhX = lay.leftZoneW * 0.42;
+    const pierY = H * 0.84;
+
+    // Rocky Cliff & Stone Pier
+    ctx.fillStyle = '#252f3d';
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    ctx.lineTo(0, pierY - 12);
+    ctx.lineTo(lay.leftZoneW * 0.94, pierY - 4);
+    ctx.lineTo(lay.leftZoneW * 1.04, H);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#47576e';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, pierY - 12);
+    ctx.lineTo(lay.leftZoneW * 0.94, pierY - 4);
+    ctx.stroke();
+
+    // Red-and-White Striped Stone Lighthouse Tower
+    const towerBaseY = pierY - 8;
+    const lampY = lay.gy + (puzzle.startRow + 0.5) * lay.cell;
+    const towerTopY = Math.min(towerBaseY - 180, lampY + 24);
+    const baseW = 46, topW = 28;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(lhX - baseW, towerBaseY);
+    ctx.lineTo(lhX + baseW, towerBaseY);
+    ctx.lineTo(lhX + topW, towerTopY);
+    ctx.lineTo(lhX - topW, towerTopY);
+    ctx.closePath();
+    ctx.clip();
+
+    ctx.fillStyle = '#ebe3d0';
+    ctx.fillRect(lhX - baseW, towerTopY, baseW * 2, towerBaseY - towerTopY);
+    ctx.fillStyle = '#c43b31';
+    const stripes = 5;
+    const sh = (towerBaseY - towerTopY) / stripes;
+    for (let i = 0; i < stripes; i += 2) {
+      ctx.fillRect(lhX - baseW, towerTopY + i * sh, baseW * 2, sh);
+    }
+    // Cylindrical shading
+    const shade = ctx.createLinearGradient(lhX - baseW, 0, lhX + baseW, 0);
+    shade.addColorStop(0, 'rgba(0,0,0,0.34)');
+    shade.addColorStop(0.35, 'rgba(255,255,255,0.12)');
+    shade.addColorStop(1, 'rgba(0,0,0,0.42)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(lhX - baseW, towerTopY, baseW * 2, towerBaseY - towerTopY);
+    ctx.restore();
+
+    // Gallery Balcony
+    ctx.fillStyle = '#1b2636';
+    roundRect(lhX - topW - 8, towerTopY - 8, (topW + 8) * 2, 10, 4);
+    ctx.fill();
+
+    // Glass Lantern Room
+    const lrH = 38;
+    ctx.fillStyle = '#ffe885';
+    ctx.fillRect(lhX - 20, towerTopY - lrH - 6, 40, lrH);
+    const pulse = 0.65 + 0.35 * Math.sin(t * 3.5);
+    const lg = ctx.createRadialGradient(lhX, towerTopY - lrH * 0.5 - 6, 4, lhX, towerTopY - lrH * 0.5 - 6, 70);
+    lg.addColorStop(0, `rgba(255, 240, 140, ${0.7 * pulse})`);
+    lg.addColorStop(1, 'transparent');
+    ctx.fillStyle = lg;
+    ctx.beginPath(); ctx.arc(lhX, towerTopY - lrH * 0.5 - 6, 70, 0, Math.PI * 2); ctx.fill();
+
+    // Red Dome Roof
+    ctx.fillStyle = '#b83228';
+    ctx.beginPath();
+    ctx.arc(lhX, towerTopY - lrH - 6, 24, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f2c14e';
+    ctx.beginPath(); ctx.arc(lhX, towerTopY - lrH - 32, 4.5, 0, Math.PI * 2); ctx.fill();
+
+    // --- FUNNY LIGHTHOUSE KEEPER (Next to Lighthouse on Pier) ---
+    const kx = lay.leftZoneW * 0.72;
+    const ky = pierY - 6;
+    const sc = Math.min(0.92, Math.max(0.65, W / 1360));
+
+    ctx.save();
+    ctx.translate(kx, ky);
+    ctx.scale(sc, sc);
+
+    let bodyY = Math.sin(t * 2.5) * 3;
+    let bodyRot = Math.sin(t * 1.4) * 0.018;
+    let hatY = 0, hatRot = 0;
+
+    if (keeperState === 'firing') {
+      bodyRot = 0.08;
+      bodyY = 4;
+    } else if (keeperState === 'win') {
+      const jump = Math.abs(Math.sin(t * 9.5));
+      bodyY = -jump * 28;
+      bodyRot = Math.sin(t * 7) * 0.06;
+      hatY = -jump * 46;
+      hatRot = Math.sin(t * 9) * 0.32;
+    } else if (keeperState === 'miss') {
+      bodyRot = Math.sin(t * 22) * 0.06;
+      hatY = 20;
+      hatRot = -0.16;
+    }
+
+    ctx.translate(0, bodyY);
+    ctx.rotate(bodyRot);
+
+    // Boots & Trousers
+    ctx.fillStyle = '#1f150c';
+    roundRect(-34, -34, 24, 34, 8); ctx.fill();
+    roundRect(10, -34, 24, 34, 8); ctx.fill();
+    ctx.fillStyle = '#1a3654';
+    roundRect(-30, -76, 24, 48, 6); ctx.fill();
+    roundRect(6, -76, 24, 48, 6); ctx.fill();
+
+    // Striped Maritime Sweater
+    ctx.save();
+    roundRect(-40, -158, 80, 92, 18);
+    ctx.clip();
+    ctx.fillStyle = '#f5ecd4';
+    ctx.fillRect(-42, -160, 84, 96);
+    ctx.fillStyle = '#19456b';
+    for (let y = -152; y < -60; y += 16) ctx.fillRect(-42, y, 84, 7);
+    ctx.restore();
+    ctx.strokeStyle = '#0e2238'; ctx.lineWidth = 3;
+    roundRect(-40, -158, 80, 92, 18); ctx.stroke();
+
+    // Yellow Suspenders
+    ctx.fillStyle = '#f2b82e';
+    ctx.fillRect(-26, -158, 10, 86);
+    ctx.fillRect(16, -158, 10, 86);
+
+    // Brass Lever next to Keeper
+    ctx.save();
+    ctx.translate(46, -78);
+    ctx.rotate(keeperState === 'firing' ? 0.55 : -0.35);
+    ctx.strokeStyle = '#b88435'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -44); ctx.stroke();
+    ctx.fillStyle = '#e0483e';
+    ctx.beginPath(); ctx.arc(0, -46, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+
+    // Head
+    ctx.fillStyle = '#f5c49b';
+    ctx.strokeStyle = '#9e6238'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(0, -188, 34, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    // Eyes
+    const eyeR = keeperState === 'firing' ? 6.5 : 4.5;
+    [-12, 12].forEach(ex => {
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(ex, -192, eyeR + 2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#14263b';
+      ctx.beginPath(); ctx.arc(ex + 1.5, -192, eyeR * 0.65, 0, Math.PI * 2); ctx.fill();
+    });
+
+    // Huge Bushy White Mustache (twitches!)
+    ctx.save();
+    ctx.translate(0, -172);
+    ctx.rotate(Math.sin(t * (keeperState === 'win' ? 14 : 3.2)) * 0.05);
+    ctx.fillStyle = '#f7f5ee';
+    ctx.strokeStyle = '#a8a296'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -3);
+    ctx.bezierCurveTo(-14, -10, -34, -2, -40, -8);
+    ctx.bezierCurveTo(-44, 4, -26, 16, 0, 5);
+    ctx.bezierCurveTo(26, 16, 44, 4, 40, -8);
+    ctx.bezierCurveTo(34, -2, 14, -10, 0, -3);
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+
+    // Bright Yellow Sou'wester Rain Hat
+    ctx.save();
+    ctx.translate(0, -214 + hatY);
+    ctx.rotate(hatRot);
+    ctx.fillStyle = '#f5c22c';
+    ctx.strokeStyle = '#9e6e0a'; ctx.lineWidth = 2.5;
+    // Brim
+    ctx.beginPath();
+    ctx.ellipse(0, 6, 48, 12, 0, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+    // Crown
+    ctx.beginPath();
+    ctx.moveTo(-32, 4);
+    ctx.quadraticCurveTo(-30, -32, 0, -34);
+    ctx.quadraticCurveTo(30, -32, 32, 4);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+
+    // --- BUILD MODE: PAR MIRROR SILHOUETTES + BIG GOLDEN PLAY/LAMP BUTTON ---
+    if (gameMode === 'build') {
+      // Par Mirror Silhouettes (subtle visual hint of optimal mirrors)
+      const placedCount = userMirrors.flat().filter(Boolean).length;
+      const par = puzzle.parMirrors;
+      const silY = pierY + 26;
+      const silGap = 24;
+      const startX = lay.leftZoneW * 0.5 - ((par - 1) * silGap) / 2;
+      for (let i = 0; i < par; i++) {
+        const sx = startX + i * silGap;
+        const filled = i < placedCount;
+        ctx.strokeStyle = filled ? '#ffe478' : 'rgba(255, 228, 120, 0.35)';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(sx - 6, silY + 7);
+        ctx.lineTo(sx + 6, silY - 7);
+        ctx.stroke();
+      }
+
+      // Big Golden Lighthouse-Lamp / Play Button on Left Pier
+      const btnX = lay.leftZoneW * 0.52;
+      const btnY = Math.min(pierY - 190, H * 0.44);
+      const btnR = 36;
+      const hov = hoverId === 'fire_btn';
+      const r = hov ? btnR * 1.08 : btnR;
+
+      const glow = ctx.createRadialGradient(btnX, btnY, 6, btnX, btnY, r * 1.65);
+      glow.addColorStop(0, 'rgba(255, 224, 90, 0.55)');
+      glow.addColorStop(1, 'transparent');
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(btnX, btnY, r * 1.65, 0, Math.PI * 2); ctx.fill();
+
+      const bg = ctx.createRadialGradient(btnX - r * 0.3, btnY - r * 0.3, 4, btnX, btnY, r);
+      bg.addColorStop(0, '#fff29c');
+      bg.addColorStop(0.55, '#e8a825');
+      bg.addColorStop(1, '#8c5508');
+      ctx.fillStyle = bg;
+      ctx.beginPath(); ctx.arc(btnX, btnY, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fff5c2'; ctx.lineWidth = 3.5; ctx.stroke();
+
+      // Play Triangle Icon
+      ctx.fillStyle = '#241404';
+      ctx.beginPath();
+      ctx.moveTo(btnX - 9, btnY - 14);
+      ctx.lineTo(btnX + 16, btnY);
+      ctx.lineTo(btnX - 9, btnY + 14);
+      ctx.closePath();
+      ctx.fill();
+
+      hitboxes.push({ id: 'fire_btn', x: btnX - r, y: btnY - r, w: r * 2, h: r * 2, action: () => fireBeam(-1) });
+    }
+  }
+
+  /* ==========================================================================
+     SEA-CHART GRID, OBJECTS, COORDINATES, SHIPS & VOLUMETRIC BEAM
+     ========================================================================== */
+  function drawGridAndObjects(lay, t) {
+    const { gx, gy, gridW, gridH, cell } = lay;
+
+    // Wooden Dock Frame with Brass Rivets
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.55)';
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 10;
+    ctx.fillStyle = '#3b2412';
+    roundRect(gx - 12, gy - 12, gridW + 24, gridH + 24, 16);
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = '#c9963b'; ctx.lineWidth = 3;
+    roundRect(gx - 12, gy - 12, gridW + 24, gridH + 24, 16); ctx.stroke();
+
+    drawRivet(gx - 4, gy - 4);
+    drawRivet(gx + gridW + 4, gy - 4);
+    drawRivet(gx - 4, gy + gridH + 4);
+    drawRivet(gx + gridW + 4, gy + gridH + 4);
+
+    // Dark-teal translucent ocean chart water
+    const wg = ctx.createLinearGradient(gx, gy, gx + gridW, gy + gridH);
+    wg.addColorStop(0, 'rgba(11, 56, 82, 0.92)');
+    wg.addColorStop(1, 'rgba(7, 36, 56, 0.94)');
+    ctx.fillStyle = wg;
+    roundRect(gx, gy, gridW, gridH, 8); ctx.fill();
+
+    // Subtle animated water shimmers
+    ctx.strokeStyle = 'rgba(120, 215, 255, 0.08)';
+    ctx.lineWidth = 2;
+    for (let r = 0; r < puzzle.rows; r++) {
+      const sy = gy + (r + 0.5) * cell;
+      const sx = gx + ((t * 18 + r * 67) % Math.max(1, gridW - 40)) + 10;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + 26, sy); ctx.stroke();
+    }
+
+    // Glowing brass grid lines
+    ctx.strokeStyle = 'rgba(214, 174, 96, 0.28)';
+    ctx.lineWidth = 1.5;
+    for (let c = 1; c < puzzle.cols; c++) {
+      ctx.beginPath(); ctx.moveTo(gx + c * cell, gy); ctx.lineTo(gx + c * cell, gy + gridH); ctx.stroke();
+    }
+    for (let r = 1; r < puzzle.rows; r++) {
+      ctx.beginPath(); ctx.moveTo(gx, gy + r * cell); ctx.lineTo(gx + gridW, gy + r * cell); ctx.stroke();
+    }
+
+    // Nautical Coordinates (ONLY in Build mode: А, Б, В, Г, Д, Е, Ж, К and 1..6)
+    if (gameMode === 'build') {
+      ctx.fillStyle = '#ffe599';
+      ctx.font = `900 ${Math.max(15, Math.round(cell * 0.28))}px Trebuchet MS, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let c = 0; c < puzzle.cols; c++) {
+        ctx.fillText(COL_LABELS[c], gx + (c + 0.5) * cell, gy - 26);
+      }
+      for (let r = 0; r < puzzle.rows; r++) {
+        ctx.fillText(String(r + 1), gx - 26, gy + (r + 0.5) * cell);
+      }
+    }
+
+    // Lighthouse Entry Lens Indicator on Left Edge of startRow
+    const ey = gy + (puzzle.startRow + 0.5) * cell;
+    const ep = 0.65 + 0.35 * Math.sin(t * 4);
+    ctx.fillStyle = `rgba(255, 232, 102, ${0.4 + 0.4 * ep})`;
+    ctx.beginPath();
+    ctx.moveTo(gx - 22, ey - 10);
+    ctx.lineTo(gx + 6, ey);
+    ctx.lineTo(gx - 22, ey + 10);
+    ctx.closePath();
+    ctx.fill();
+
+    // Draw Grid Objects (Rocks, Portals, Mirrors) + Build Mode Cell Hitboxes
+    const comb = getCombinedGrid();
+    for (let r = 0; r < puzzle.rows; r++) {
+      for (let c = 0; c < puzzle.cols; c++) {
+        const cx = gx + (c + 0.5) * cell;
+        const cy = gy + (r + 0.5) * cell;
+        const obj = comb[r][c];
+
+        // Hover highlight for interactive cells in Build Mode
+        const cellId = `cell_${c}_${r}`;
+        const canEdit = (gameMode === 'build' && (!puzzle.grid[r][c]));
+        if (canEdit) {
+          if (hoverId === cellId && animState === 'idle') {
+            ctx.fillStyle = 'rgba(255, 230, 128, 0.14)';
+            ctx.fillRect(gx + c * cell + 2, gy + r * cell + 2, cell - 4, cell - 4);
+          }
+          hitboxes.push({
+            id: cellId,
+            x: gx + c * cell, y: gy + r * cell, w: cell, h: cell,
+            action: (isRight) => {
+              if (animState === 'firing' || animState === 'win') return;
+              if (animState === 'miss') { animState = 'idle'; beamTrace = null; keeperState = 'idle'; }
+              if (isRight) {
+                if (userMirrors[r][c]) { userMirrors[r][c] = null; SFX.mirrorClear(); }
+              } else {
+                const cur = userMirrors[r][c];
+                userMirrors[r][c] = cur === null ? '/' : (cur === '/' ? '\\' : null);
+                if (userMirrors[r][c]) SFX.mirrorPlace(); else SFX.mirrorClear();
+              }
+            }
+          });
+        }
+
+        if (!obj) continue;
+
+        if (obj.type === 'rock') {
+          drawRock(cx, cy, cell, t + c * 0.7 + r);
+        } else if (obj.type === 'portal') {
+          drawPortal(cx, cy, cell, obj.id, t);
+        } else if (obj.type === 'mirror' || obj.type === 'fixed') {
+          drawMirror(cx, cy, cell, obj.kind, obj.type === 'fixed');
+        }
+      }
+    }
+
+    // Draw Perimeter Ships
+    puzzle.ships.forEach((sh, idx) => {
+      drawShip(lay, sh, idx, t);
+    });
+
+    // Draw Animated Light Beam
+    if (beamTrace && beamTrace.segments.length > 0) {
+      drawBeam(lay, t);
+    }
+  }
+
+  function drawRock(cx, cy, cell, t) {
+    const r = cell * 0.34;
+    // Animated white foam ring
+    ctx.strokeStyle = `rgba(215, 245, 255, ${0.28 + 0.16 * Math.sin(t * 2.5)})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.ellipse(cx, cy + r * 0.28, r * 1.12, r * 0.52, 0, 0, Math.PI * 2); ctx.stroke();
+
+    // Multi-faceted dark slate sea stack
+    ctx.fillStyle = '#2d3b4a';
+    ctx.beginPath();
+    ctx.moveTo(cx - r, cy + r * 0.35);
+    ctx.lineTo(cx - r * 0.6, cy - r * 0.75);
+    ctx.lineTo(cx + r * 0.15, cy - r * 0.92);
+    ctx.lineTo(cx + r * 0.85, cy - r * 0.3);
+    ctx.lineTo(cx + r, cy + r * 0.42);
+    ctx.closePath();
+    ctx.fill();
+
+    // Highlight facet
+    ctx.fillStyle = '#4d6175';
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.6, cy - r * 0.75);
+    ctx.lineTo(cx + r * 0.15, cy - r * 0.92);
+    ctx.lineTo(cx + r * 0.1, cy + r * 0.1);
+    ctx.lineTo(cx - r * 0.55, cy + r * 0.25);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawPortal(cx, cy, cell, id, t) {
+    const col1 = id === 0 ? '#42f5ff' : '#ff66e0';
+    const col2 = id === 0 ? '#0b7ea8' : '#9c1c85';
+    const r = cell * 0.34;
+
+    const g = ctx.createRadialGradient(cx, cy, 3, cx, cy, r * 1.45);
+    g.addColorStop(0, col1);
+    g.addColorStop(0.55, col2 + '88');
+    g.addColorStop(1, 'transparent');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(cx, cy, r * 1.45, 0, Math.PI * 2); ctx.fill();
+
+    // Swirling concentric rings
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(t * (id === 0 ? 2.4 : -2.4));
+    ctx.strokeStyle = col1;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.78, 0, Math.PI * 1.45); ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.45, Math.PI, Math.PI * 2.2); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawMirror(cx, cy, cell, kind, isFixed) {
+    const d = cell * 0.34;
+    const x1 = cx - d, y1 = kind === '/' ? cy + d : cy - d;
+    const x2 = cx + d, y2 = kind === '/' ? cy - d : cy + d;
+
+    // Floating buoy base
+    ctx.fillStyle = isFixed ? 'rgba(130, 82, 32, 0.45)' : 'rgba(20, 45, 68, 0.55)';
+    ctx.beginPath(); ctx.arc(cx, cy, cell * 0.22, 0, Math.PI * 2); ctx.fill();
+
+    // Dark backing line for maximum contrast
+    ctx.strokeStyle = '#1b1106';
+    ctx.lineWidth = 13;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+
+    // Brass / Bronze Frame
+    ctx.strokeStyle = isFixed ? '#9e6224' : '#e0a938';
+    ctx.lineWidth = 9;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+
+    // Bright reflective glass face
+    ctx.strokeStyle = '#d9fbff';
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+
+    if (isFixed) {
+      drawRivet(x1, y1, 4.5);
+      drawRivet(x2, y2, 4.5);
+    }
+  }
+
+  function drawShip(lay, sh, idx, t) {
+    const { gx, gy, cell } = lay;
+    const sx = gx + (sh.c + 0.5) * cell;
+    const sy = gy + (sh.r + 0.5) * cell;
+    const bob = Math.sin(t * 2.8 + idx * 1.4) * 3.5;
+    const wobble = (animState === 'miss' && selectedShipIdx === idx) ? Math.sin(t * 24) * 0.16 : 0;
+    const isWinShip = (animState === 'win' && sh.isTarget);
+
+    ctx.save();
+    ctx.translate(sx, sy + bob);
+    ctx.rotate(wobble);
+
+    // SOS Beacon Ring in Build Mode
+    if (gameMode === 'build' && sh.isTarget) {
+      const pulse = (t * 1.4) % 1;
+      ctx.strokeStyle = `rgba(255, 224, 90, ${1 - pulse})`;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.arc(0, 0, 22 + pulse * 24, 0, Math.PI * 2); ctx.stroke();
+    }
+
+    // Wooden Boat Hull
+    const bw = Math.min(30, cell * 0.44);
+    ctx.fillStyle = '#733d14';
+    ctx.strokeStyle = '#361a05'; ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-bw, 4);
+    ctx.lineTo(bw, 4);
+    ctx.lineTo(bw * 0.72, 18);
+    ctx.lineTo(-bw * 0.72, 18);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+
+    // Mast & Sail (unfurls brightly on win)
+    ctx.strokeStyle = '#4a260a'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(0, 4); ctx.lineTo(0, -24); ctx.stroke();
+    ctx.fillStyle = isWinShip ? '#fff4b8' : '#e6dcc5';
+    ctx.beginPath();
+    ctx.moveTo(2, -22);
+    ctx.quadraticCurveTo(bw * 0.9, -10, 2, 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // High-contrast Numbered Lantern/Medallion (Predict Mode)
+    if (gameMode === 'predict') {
+      const id = `ship_${idx}`;
+      const hov = (hoverId === id && animState === 'idle');
+      const mr = hov ? 20 : 18;
+      ctx.fillStyle = isWinShip ? '#24b85b' : (animState === 'miss' && selectedShipIdx === idx ? '#d63c31' : '#102945');
+      ctx.beginPath(); ctx.arc(0, -4, mr, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = hov ? '#fff5a8' : '#f2c14e';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.fillStyle = '#fff9e6';
+      ctx.font = '900 20px Trebuchet MS, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(sh.num), 0, -3);
+
+      hitboxes.push({
+        id, x: sx - 26, y: sy - 26, w: 52, h: 52,
+        action: () => fireBeam(idx)
+      });
+    }
+
+    ctx.restore();
+  }
+
+  function drawBeam(lay, t) {
+    const { gx, gy, cell } = lay;
+    const segs = beamTrace.segments;
+    const totalSegs = segs.length;
+    const activeF = beamProgress * totalSegs;
+    const alpha = animState === 'miss' ? Math.max(0, 1 - Math.max(0, animTime - 0.9) / 0.7) : 1;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (let i = 0; i < totalSegs; i++) {
+      if (i > activeF) break;
+      const frac = Math.min(1, activeF - i);
+      const s = segs[i];
+      const x1 = gx + s.x1 * cell, y1 = gy + s.y1 * cell;
+      const x2 = gx + (s.x1 + (s.x2 - s.x1) * frac) * cell;
+      const y2 = gy + (s.y1 + (s.y2 - s.y1) * frac) * cell;
+
+      // Volumetric outer glow
+      ctx.strokeStyle = 'rgba(255, 196, 54, 0.32)';
+      ctx.lineWidth = 18;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+
+      // Golden-amber mid layer
+      ctx.strokeStyle = 'rgba(255, 224, 90, 0.85)';
+      ctx.lineWidth = 8;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+
+      // Bright white-gold core
+      ctx.strokeStyle = '#fffce0';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+
+      // Trigger sound & sparks when segment completes
+      if (frac >= 0.99 && lastSoundSeg < i && animState === 'firing') {
+        lastSoundSeg = i;
+        const ex = gx + s.x2 * cell, ey = gy + s.y2 * cell;
+        if (s.event === 'mirror') {
+          SFX.bounce(i);
+          spawnSparks(ex, ey, '#ffe875', 14);
+        } else if (s.event === 'portal') {
+          SFX.portal();
+          spawnSparks(ex, ey, s.portalId === 0 ? '#42f5ff' : '#ff66e0', 18);
+        } else if (s.event === 'rock') {
+          spawnSparks(ex, ey, '#ff8866', 12);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  /* ==========================================================================
+     TOP BAR: MODE TOGGLE (LEFT), 5 DIFFICULTY MEDALLIONS (CENTER), CONTROLS (RIGHT)
+     ========================================================================== */
+  function drawBrassCircle(id, x, y, r, active, drawIconFn, actionFn) {
+    const hov = hoverId === id;
+    const rad = hov ? r * 1.08 : r;
+    const g = ctx.createRadialGradient(x - rad * 0.3, y - rad * 0.3, 2, x, y, rad);
+    if (active) {
+      g.addColorStop(0, '#fff3a8');
+      g.addColorStop(0.6, '#e8a825');
+      g.addColorStop(1, '#8c5308');
+    } else {
+      g.addColorStop(0, '#4d6580');
+      g.addColorStop(0.7, '#22364d');
+      g.addColorStop(1, '#101d2b');
+    }
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = active ? '#fff8cc' : '#b88a3b';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    drawIconFn(x, y, active);
+    hitboxes.push({ id, x: x - r, y: y - r, w: r * 2, h: r * 2, action: actionFn });
+  }
+
+  function drawTopBar() {
+    const y = 32;
+    const r = 21;
+
+    // 1. TOP-LEFT: Two-Mode Toggle (Predict Spyglass / Build Mirror)
+    drawBrassCircle('mode_predict', 42, y, r, gameMode === 'predict', (x, cy, act) => {
+      ctx.strokeStyle = act ? '#241404' : '#f2e4c4';
+      ctx.fillStyle = act ? '#241404' : '#f2e4c4';
+      ctx.lineWidth = 2.4;
+      // Eye / Spyglass icon
+      ctx.beginPath();
+      ctx.moveTo(x - 11, cy);
+      ctx.quadraticCurveTo(x, cy - 10, x + 11, cy);
+      ctx.quadraticCurveTo(x, cy + 10, x - 11, cy);
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, cy, 4, 0, Math.PI * 2); ctx.fill();
+    }, () => {
+      if (gameMode !== 'predict') { SFX.click(); gameMode = 'predict'; startNewPuzzle(); }
+    });
+
+    drawBrassCircle('mode_build', 94, y, r, gameMode === 'build', (x, cy, act) => {
+      ctx.strokeStyle = act ? '#241404' : '#f2e4c4';
+      ctx.lineWidth = 3.2; ctx.lineCap = 'round';
+      // Angled Mirror icon
+      ctx.beginPath(); ctx.moveTo(x - 8, cy + 8); ctx.lineTo(x + 8, cy - 8); ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, cy, 12, -0.5, 0.8); ctx.stroke();
+    }, () => {
+      if (gameMode !== 'build') { SFX.click(); gameMode = 'build'; startNewPuzzle(); }
+    });
+
+    // 2. TOP-CENTER: 5 Progressive Difficulty Brass Medallions (1..5)
+    const gap = 52;
+    const startX = W / 2 - gap * 2;
+    for (let i = 0; i < 5; i++) {
+      const mx = startX + i * gap;
+      drawBrassCircle(`diff_${i}`, mx, y, r, difficulty === i, (x, cy, act) => {
+        ctx.fillStyle = act ? '#241404' : '#f2e4c4';
+        ctx.font = '900 19px Trebuchet MS, sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(i + 1), x, cy + 1);
+      }, () => {
+        if (difficulty !== i) { SFX.click(); difficulty = i; startNewPuzzle(); }
+      });
+    }
+
+    // 3. TOP-RIGHT: Clear (Build only), Sound, Next ('➔')
+    let rx = W - 42;
+    // Next Puzzle
+    drawBrassCircle('btn_next', rx, y, r, true, (x, cy) => {
+      ctx.fillStyle = '#241404';
+      ctx.beginPath();
+      ctx.moveTo(x - 8, cy - 4); ctx.lineTo(x + 1, cy - 4); ctx.lineTo(x + 1, cy - 9);
+      ctx.lineTo(x + 10, cy); ctx.lineTo(x + 1, cy + 9); ctx.lineTo(x + 1, cy + 4); ctx.lineTo(x - 8, cy + 4);
+      ctx.closePath(); ctx.fill();
+    }, () => { SFX.click(); startNewPuzzle(); });
+
+    rx -= 52;
+    // Sound Toggle
+    drawBrassCircle('btn_sound', rx, y, r, !SFX.isMuted(), (x, cy, act) => {
+      ctx.fillStyle = act ? '#241404' : '#f2e4c4';
+      ctx.strokeStyle = act ? '#241404' : '#f2e4c4';
+      ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x - 8, cy - 4); ctx.lineTo(x - 3, cy - 4); ctx.lineTo(x + 2, cy - 8);
+      ctx.lineTo(x + 2, cy + 8); ctx.lineTo(x - 3, cy + 4); ctx.lineTo(x - 8, cy + 4);
+      ctx.closePath(); ctx.fill();
+      if (SFX.isMuted()) {
+        ctx.beginPath(); ctx.moveTo(x + 5, cy - 4); ctx.lineTo(x + 11, cy + 4); ctx.moveTo(x + 11, cy - 4); ctx.lineTo(x + 5, cy + 4); ctx.stroke();
+      } else {
+        ctx.beginPath(); ctx.arc(x + 4, cy, 5, -0.7, 0.7); ctx.stroke();
+      }
+    }, () => SFX.toggle());
+
+    if (gameMode === 'build') {
+      rx -= 52;
+      // Clear All Placed Mirrors (Wave/Sweep icon)
+      drawBrassCircle('btn_clear', rx, y, r, false, (x, cy) => {
+        ctx.strokeStyle = '#f2e4c4'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(x - 8, cy - 8); ctx.lineTo(x + 8, cy + 8);
+        ctx.moveTo(x + 8, cy - 8); ctx.lineTo(x - 8, cy + 8); ctx.stroke();
+      }, () => {
+        SFX.mirrorClear();
+        userMirrors = Array.from({ length: puzzle.rows }, () => Array(puzzle.cols).fill(null));
+        if (animState === 'miss') { animState = 'idle'; beamTrace = null; keeperState = 'idle'; }
+      });
+    }
+  }
+
+  /* ==========================================================================
+     MAIN 60FPS ANIMATION LOOP
+     ========================================================================== */
+  let lastTs = performance.now();
+  function loop(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    const t = ts * 0.001;
+
+    const lay = getLayout();
+
+    // Update Beam & Win/Miss state machine
+    if (animState === 'firing' && beamTrace) {
+      const speed = Math.max(0.8, 2.2 / Math.max(2, beamTrace.segments.length));
+      beamProgress += dt * speed;
+      if (beamProgress >= 1) {
+        beamProgress = 1;
+        animTime = 0;
+        const hitTarget = beamTrace.exit &&
+          beamTrace.exit.c === puzzle.targetExit.c &&
+          beamTrace.exit.r === puzzle.targetExit.r;
+
+        let isWin = false;
+        if (gameMode === 'predict') {
+          isWin = (selectedShipIdx >= 0 && puzzle.ships[selectedShipIdx].isTarget);
+        } else {
+          isWin = hitTarget;
+        }
+
+        if (isWin) {
+          animState = 'win';
+          keeperState = 'win';
+          SFX.win();
+          const sx = lay.gx + (puzzle.targetExit.c + 0.5) * lay.cell;
+          const sy = lay.gy + (puzzle.targetExit.r + 0.5) * lay.cell;
+          spawnFireworks(sx, sy);
+        } else {
+          animState = 'miss';
+          keeperState = 'miss';
+          SFX.miss();
+          spawnComicPuff(lay.leftZoneW * 0.72, H * 0.84 - 160);
+        }
+      }
+    } else if (animState === 'win') {
+      animTime += dt;
+      if (animTime > 2.4) startNewPuzzle();
+    } else if (animState === 'miss') {
+      animTime += dt;
+      if (animTime > 1.65) {
+        animState = 'idle';
+        beamTrace = null;
+        selectedShipIdx = -1;
+        keeperState = 'idle';
+      }
+    }
+
+    hitboxes = [];
+    drawBackground(t);
+    drawLighthouseAndKeeper(lay, t);
+    drawGridAndObjects(lay, t);
+    drawTopBar();
+
+    // Update & Draw Sparks, Fireworks, Comic Puffs
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const p = sparks[i];
+      p.x += p.vx; p.y += p.vy; p.life -= 0.035;
+      if (p.life <= 0) { sparks.splice(i, 1); continue; }
+      ctx.save(); ctx.globalAlpha = p.life; ctx.fillStyle = p.col;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    }
+    for (let i = fireworks.length - 1; i >= 0; i--) {
+      const f = fireworks[i];
+      f.x += f.vx; f.y += f.vy; f.vy += 0.08; f.life -= 0.018;
+      if (f.life <= 0) { fireworks.splice(i, 1); continue; }
+      ctx.save(); ctx.globalAlpha = f.life; ctx.fillStyle = f.col;
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    }
+    for (let i = puffs.length - 1; i >= 0; i--) {
+      const p = puffs[i];
+      p.x += p.vx; p.y += p.vy; p.r += 0.22; p.life -= 0.025;
+      if (p.life <= 0) { puffs.splice(i, 1); continue; }
+      ctx.save(); ctx.globalAlpha = p.life * 0.65; ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    }
+
+    // Hover Cursor Check
+    hoverId = null;
+    for (let i = hitboxes.length - 1; i >= 0; i--) {
+      const hb = hitboxes[i];
+      if (mouseX >= hb.x && mouseX <= hb.x + hb.w && mouseY >= hb.y && mouseY <= hb.y + hb.h) {
+        hoverId = hb.id;
+        break;
+      }
+    }
+    canvas.style.cursor = hoverId ? 'pointer' : 'default';
+
+    requestAnimationFrame(loop);
+  }
+
+  /* ==========================================================================
+     POINTER & KEYBOARD CONTROLS
+     ========================================================================== */
+  function getPt(e) {
+    const r = canvas.getBoundingClientRect();
+    const src = e.touches ? e.touches[0] : e;
+    return [src.clientX - r.left, src.clientY - r.top];
+  }
+
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('mousemove', e => { [mouseX, mouseY] = getPt(e); });
+
+  function handlePointer(x, y, isRight) {
+    for (let i = hitboxes.length - 1; i >= 0; i--) {
+      const hb = hitboxes[i];
+      if (x >= hb.x && x <= hb.x + hb.w && y >= hb.y && y <= hb.y + hb.h) {
+        hb.action(isRight);
+        break;
+      }
+    }
+  }
+
+  canvas.addEventListener('mousedown', e => {
+    const [x, y] = getPt(e);
+    handlePointer(x, y, e.button === 2);
+  });
+
+  canvas.addEventListener('touchstart', e => {
+    e.preventDefault();
+    const [x, y] = getPt(e);
+    handlePointer(x, y, false);
+  }, { passive: false });
+
+  window.addEventListener('keydown', e => {
+    if (gameMode === 'predict' && e.key >= '1' && e.key <= '6') {
+      const n = parseInt(e.key, 10);
+      const idx = puzzle.ships.findIndex(s => s.num === n);
+      if (idx >= 0) fireBeam(idx);
+    } else if (gameMode === 'build' && e.code === 'Space') {
+      e.preventDefault();
+      fireBeam(-1);
+    }
+  });
+
+  startNewPuzzle();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
