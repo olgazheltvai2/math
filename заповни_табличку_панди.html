@@ -151,6 +151,18 @@
     filter: drop-shadow(0 1px 2px rgba(20, 44, 12, 0.55));
   }
 
+  .bamboo-circle-btn.is-speaking {
+    border-color: #f6b93b;
+    background: radial-gradient(circle at 34% 28%, #ffe885 0%, #e5a932 58%, #b87616 100%);
+    color: #38210d;
+    animation: speakPulse 1.15s ease-in-out infinite;
+  }
+
+  @keyframes speakPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(246, 185, 59, 0.65), 0 5px 14px rgba(14, 28, 12, 0.45); transform: scale(1); }
+    50% { box-shadow: 0 0 0 9px rgba(246, 185, 59, 0), 0 5px 16px rgba(14, 28, 12, 0.5); transform: scale(1.06); }
+  }
+
   /* ==========================================================================
      PROBLEM SCROLL CARD (WOVEN PARCHMENT & BAMBOO RODS)
      ========================================================================== */
@@ -159,6 +171,7 @@
     width: 100%;
     max-width: 920px;
     pointer-events: auto;
+    cursor: pointer;
     padding: clamp(16px, 2.3vh, 28px) clamp(22px, 2.8vw, 38px);
     border-radius: 26px;
     border: 3px solid #6e4821;
@@ -458,6 +471,14 @@
 
 <!-- Top-Right Compact Controls: Language Toggle ("укр" / "рус") & Next Arrow -->
 <div id="top-controls">
+  <button id="speak-btn" class="bamboo-circle-btn" type="button" aria-label="Озвучити задачу" title="Озвучити / Зупинити">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
+      <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+      <path d="M18.8 5.5a9.5 9.5 0 0 1 0 13"/>
+    </svg>
+  </button>
+  <button id="voice-btn" class="wood-pill-btn" type="button" aria-label="Голос" title="Змінити голос (Поліна / Остап)">Поліна</button>
   <button id="lang-btn" class="wood-pill-btn" type="button" aria-label="Language">укр</button>
   <button id="next-btn" class="bamboo-circle-btn" type="button" aria-label="Next">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
@@ -870,8 +891,148 @@
   /* ==========================================================================
      4. DOM REFERENCES & RENDERING
      ========================================================================== */
+  const speakBtn = document.getElementById("speak-btn");
+  const voiceBtn = document.getElementById("voice-btn");
   const langBtn = document.getElementById("lang-btn");
   const nextBtn = document.getElementById("next-btn");
+
+  /* ==========================================================================
+     2B. MICROSOFT EDGE NEURAL TTS ENGINE (POLINA / OSTAP & SVETLANA / DMITRY)
+     ========================================================================== */
+  const VoiceEngine = (() => {
+    const synth = window.speechSynthesis;
+    let voices = [];
+    let gender = "female"; // "female" | "male"
+    let currentUtterance = null;
+    let speakTimer = null;
+    let speaking = false;
+
+    function refreshVoices() {
+      if (!synth) return;
+      voices = synth.getVoices() || [];
+    }
+
+    if (synth) {
+      refreshVoices();
+      if ("onvoiceschanged" in synth) {
+        synth.onvoiceschanged = refreshVoices;
+      }
+    }
+
+    function pickBestVoice(langCode) {
+      if (!voices.length) refreshVoices();
+      const prefix = langCode === "uk" ? "uk" : "ru";
+      const targetName = langCode === "uk"
+        ? (gender === "female" ? "polina" : "ostap")
+        : (gender === "female" ? "svetlana" : "dmitry");
+
+      const langVoices = voices.filter(v =>
+        (v.lang || "").toLowerCase().replace("_", "-").startsWith(prefix)
+      );
+      if (!langVoices.length) return null;
+
+      // 1. Exact Edge Online Natural voice (e.g. "Microsoft Polina Online (Natural)")
+      const exactNatural = langVoices.find(v => {
+        const n = v.name.toLowerCase();
+        return n.includes(targetName) && (n.includes("natural") || n.includes("online"));
+      });
+      if (exactNatural) return exactNatural;
+
+      // 2. Name match (Polina / Ostap / Svetlana / Dmitry)
+      const byName = langVoices.find(v => v.name.toLowerCase().includes(targetName));
+      if (byName) return byName;
+
+      // 3. Any Natural/Online voice in this language
+      const anyNatural = langVoices.find(v => {
+        const n = v.name.toLowerCase();
+        return n.includes("natural") || n.includes("online");
+      });
+      if (anyNatural) return anyNatural;
+
+      // 4. Fallback to first available voice in this language
+      return langVoices[0];
+    }
+
+    function setSpeakingUI(active) {
+      speaking = active;
+      if (speakBtn) {
+        speakBtn.classList.toggle("is-speaking", active);
+      }
+    }
+
+    function stop() {
+      if (speakTimer) {
+        clearTimeout(speakTimer);
+        speakTimer = null;
+      }
+      if (synth) {
+        try { synth.cancel(); } catch (_) {}
+      }
+      currentUtterance = null;
+      setSpeakingUI(false);
+    }
+
+    function speak(text, langCode) {
+      if (!synth || !text) return;
+      stop();
+
+      // Short delay after cancel() prevents Edge/Chromium from swallowing the utterance
+      speakTimer = setTimeout(() => {
+        speakTimer = null;
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = langCode === "uk" ? "uk-UA" : "ru-RU";
+        utter.rate = 0.94;
+        utter.pitch = 1.0;
+        utter.volume = 1.0;
+
+        const chosen = pickBestVoice(langCode);
+        if (chosen) {
+          utter.voice = chosen;
+        }
+
+        utter.onstart = () => setSpeakingUI(true);
+        utter.onend = () => {
+          currentUtterance = null;
+          setSpeakingUI(false);
+        };
+        utter.onerror = () => {
+          currentUtterance = null;
+          setSpeakingUI(false);
+        };
+
+        currentUtterance = utter;
+        setSpeakingUI(true);
+        synth.speak(utter);
+      }, 45);
+    }
+
+    function toggleCurrent() {
+      if (speaking) {
+        stop();
+      } else if (currentProblem) {
+        speak(currentProblem[lang].text, lang);
+      }
+    }
+
+    function toggleGender() {
+      gender = gender === "female" ? "male" : "female";
+      updateVoiceLabel();
+      if (speaking && currentProblem) {
+        speak(currentProblem[lang].text, lang);
+      }
+    }
+
+    function updateVoiceLabel() {
+      if (!voiceBtn) return;
+      if (lang === "uk") {
+        voiceBtn.textContent = gender === "female" ? "Поліна" : "Остап";
+      } else {
+        voiceBtn.textContent = gender === "female" ? "Светлана" : "Дмитрий";
+      }
+    }
+
+    return { speak, stop, toggleCurrent, toggleGender, updateVoiceLabel };
+  })();
   const scrollCard = document.getElementById("scroll-card");
   const problemTextEl = document.getElementById("problem-text");
   const casesGrid = document.getElementById("cases-grid");
@@ -892,6 +1053,7 @@
   }
 
   function loadProblem(problem) {
+    VoiceEngine.stop();
     if (autoAdvanceTimer) {
       clearTimeout(autoAdvanceTimer);
       autoAdvanceTimer = null;
@@ -1127,11 +1289,30 @@
   /* ==========================================================================
      5. KEYBOARD & BUTTON EVENT LISTENERS
      ========================================================================== */
+  speakBtn.addEventListener("click", () => {
+    VoiceEngine.toggleCurrent();
+  });
+
+  voiceBtn.addEventListener("click", () => {
+    Sound.tap();
+    VoiceEngine.toggleGender();
+  });
+
+  scrollCard.addEventListener("click", () => {
+    VoiceEngine.toggleCurrent();
+  });
+
   langBtn.addEventListener("click", () => {
     Sound.tap();
+    VoiceEngine.stop();
     lang = lang === "uk" ? "ru" : "uk";
     langBtn.textContent = lang === "uk" ? "укр" : "рус";
+    VoiceEngine.updateVoiceLabel();
     renderTextAndHeaders();
+  });
+
+  window.addEventListener("beforeunload", () => {
+    VoiceEngine.stop();
   });
 
   nextBtn.addEventListener("click", () => {
@@ -2194,6 +2375,7 @@
   window.onload = function () {
     resizeCanvas();
     buildKeypad();
+    VoiceEngine.updateVoiceLabel();
     shuffleDeck();
     loadProblem(nextProblemFromDeck());
     requestAnimationFrame(animate);
