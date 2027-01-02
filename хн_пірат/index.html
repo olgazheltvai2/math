@@ -1,0 +1,2069 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Pirate Math Duel</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Fredoka:wght@600;700&display=swap');
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #1a4b6e;
+    font-family: 'Fredoka', 'Cinzel', Georgia, serif;
+  }
+
+  /* Full-bleed canvases */
+  #bgCanvas, #fxCanvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  #bgCanvas { z-index: 1; }
+  #fxCanvas { z-index: 30; pointer-events: none; }
+
+  /* Top-right minimalist brass icon bar */
+  #top-bar {
+    position: fixed;
+    top: clamp(10px, 2vh, 22px);
+    right: clamp(12px, 2vw, 26px);
+    z-index: 25;
+    display: flex;
+    gap: clamp(8px, 1.1vw, 14px);
+    align-items: center;
+  }
+
+  .brass-btn {
+    width: clamp(42px, 4.4vw, 56px);
+    height: clamp(42px, 4.4vw, 56px);
+    border-radius: 50%;
+    border: 3px solid #f5d27a;
+    background: radial-gradient(circle at 32% 28%, #8b542b 0%, #522d14 65%, #321908 100%);
+    box-shadow:
+      0 5px 12px rgba(15, 7, 2, 0.55),
+      inset 0 2px 4px rgba(255, 225, 145, 0.55),
+      inset 0 -3px 6px rgba(20, 8, 2, 0.7);
+    color: #ffe8a3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.16s ease, filter 0.16s ease;
+    position: relative;
+    outline: none;
+  }
+
+  .brass-btn::after {
+    content: '';
+    position: absolute;
+    inset: 3px;
+    border-radius: 50%;
+    border: 1px dashed rgba(245, 210, 122, 0.45);
+    pointer-events: none;
+  }
+
+  .brass-btn:hover {
+    transform: translateY(-2px) scale(1.07);
+    box-shadow:
+      0 8px 18px rgba(15, 7, 2, 0.65),
+      0 0 14px rgba(255, 210, 90, 0.55),
+      inset 0 2px 6px rgba(255, 235, 170, 0.7);
+    filter: brightness(1.1);
+  }
+
+  .brass-btn:active {
+    transform: translateY(1px) scale(0.95);
+  }
+
+  .brass-btn svg {
+    width: 56%;
+    height: 56%;
+    filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.6));
+  }
+
+  .brass-btn.mode-symbol {
+    font-family: 'Fredoka', sans-serif;
+    font-size: clamp(22px, 2.5vw, 32px);
+    font-weight: 700;
+    line-height: 1;
+    text-shadow: 0 2px 3px rgba(0, 0, 0, 0.75);
+  }
+
+  .brass-btn.pulse-next {
+    animation: nextBtnPulse 0.85s ease-in-out infinite alternate;
+    border-color: #fff3a8;
+  }
+
+  @keyframes nextBtnPulse {
+    from { transform: scale(1); box-shadow: 0 5px 14px rgba(15, 7, 2, 0.6), 0 0 12px rgba(255, 225, 95, 0.65); }
+    to { transform: scale(1.14); box-shadow: 0 8px 22px rgba(15, 7, 2, 0.7), 0 0 28px rgba(255, 235, 115, 1); }
+  }
+
+  /* Living PNG Characters & Treasure Layer */
+  #characters-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 8;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  .deck-prop {
+    position: absolute;
+    pointer-events: auto;
+    cursor: pointer;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    transform-origin: bottom center;
+  }
+
+  /* Left: Pirate (пырат.png) */
+  #pirate-wrap {
+    left: clamp(1%, 3.2vw, 6%);
+    bottom: clamp(4%, 6.5vh, 10%);
+    width: clamp(150px, 21vw, 310px);
+    height: clamp(210px, 46vh, 430px);
+    z-index: 9;
+  }
+
+  /* Right Back: Treasure Chest (скарби.png) */
+  #treasure-wrap {
+    right: clamp(2%, 4.5vw, 8%);
+    bottom: clamp(6%, 9vh, 14%);
+    width: clamp(150px, 20vw, 300px);
+    height: clamp(140px, 30vh, 290px);
+    z-index: 8;
+  }
+
+  /* Right Front: Parrot (папуга.png) jumping beside the treasure */
+  #parrot-wrap {
+    right: clamp(8%, 12.5vw, 17%);
+    bottom: clamp(4%, 6vh, 10%);
+    width: clamp(120px, 15.5vw, 235px);
+    height: clamp(150px, 33vh, 315px);
+    z-index: 10;
+  }
+
+  .char-img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: bottom center;
+    transform-origin: bottom center;
+    will-change: transform, filter;
+    filter: drop-shadow(0 12px 14px rgba(15, 7, 2, 0.55));
+    pointer-events: none;
+  }
+
+  /* Grounded elliptical shadows on wooden deck */
+  .deck-shadow {
+    position: absolute;
+    bottom: -4px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 72%;
+    height: 22px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at center, rgba(16, 7, 2, 0.62) 0%, rgba(16, 7, 2, 0) 72%);
+    pointer-events: none;
+    z-index: -1;
+  }
+
+  /* Active Turn Deck Auras */
+  .turn-aura {
+    position: absolute;
+    bottom: -14px;
+    left: 50%;
+    transform: translateX(-50%) scale(0.85);
+    width: 105%;
+    height: 46px;
+    border-radius: 50%;
+    opacity: 0;
+    transition: opacity 0.3s ease, transform 0.3s ease;
+    pointer-events: none;
+    z-index: -2;
+  }
+
+  .turn-aura.active {
+    opacity: 1;
+    animation: auraDeckPulse 1.5s ease-in-out infinite alternate;
+  }
+
+  #pirate-aura {
+    background: radial-gradient(ellipse at center, rgba(255, 224, 102, 0.72) 0%, rgba(255, 185, 45, 0.3) 50%, rgba(255, 185, 45, 0) 76%);
+    box-shadow: 0 0 26px rgba(255, 210, 80, 0.45);
+  }
+
+  #parrot-aura {
+    background: radial-gradient(ellipse at center, rgba(64, 240, 210, 0.72) 0%, rgba(28, 195, 175, 0.32) 50%, rgba(28, 195, 175, 0) 76%);
+    box-shadow: 0 0 26px rgba(55, 230, 200, 0.45);
+  }
+
+  @keyframes auraDeckPulse {
+    from { transform: translateX(-50%) scale(0.95); opacity: 0.78; }
+    to { transform: translateX(-50%) scale(1.12); opacity: 1; }
+  }
+
+  /* --- PIRATE ANIMATIONS (Calm & natural) --- */
+  #pirate-wrap .char-img {
+    animation: pirateIdle 4.4s ease-in-out infinite;
+  }
+  #pirate-wrap.turn-active .char-img {
+    animation: pirateReady 2.6s ease-in-out infinite;
+  }
+  #pirate-wrap.anim-lunge .char-img {
+    animation: pirateLunge 0.55s ease-in-out forwards;
+  }
+  #pirate-wrap.anim-win .char-img {
+    animation: pirateWinHop 0.9s ease-in-out infinite;
+  }
+  #pirate-wrap.anim-recoil .char-img {
+    animation: pirateRecoil 0.5s ease-in-out forwards;
+  }
+
+  @keyframes pirateIdle {
+    0%, 100% { transform: scaleY(1) rotate(-0.5deg); }
+    50% { transform: scaleY(0.99) rotate(0.6deg); }
+  }
+  @keyframes pirateReady {
+    0%, 100% { transform: translateY(0) rotate(-0.7deg); }
+    50% { transform: translateY(-3px) rotate(0.8deg); }
+  }
+  @keyframes pirateLunge {
+    0% { transform: translate(0, 0) rotate(0deg); }
+    35% { transform: translate(10px, -9px) rotate(2.5deg); }
+    100% { transform: translate(0, 0) rotate(0deg); }
+  }
+  @keyframes pirateWinHop {
+    0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+    50% { transform: translateY(-13px) rotate(2deg); }
+  }
+  @keyframes pirateRecoil {
+    0%, 100% { transform: translateX(0) rotate(0deg); }
+    30% { transform: translateX(-7px) rotate(-2.5deg); }
+    65% { transform: translateX(4px) rotate(1.5deg); }
+  }
+
+  /* --- TREASURE CHEST (Steady on deck, subtle golden shimmer only) --- */
+  #treasure-wrap .char-img {
+    animation: chestIdleGlow 4.2s ease-in-out infinite;
+  }
+
+  @keyframes chestIdleGlow {
+    0%, 100% {
+      filter: drop-shadow(0 12px 14px rgba(15, 7, 2, 0.55)) drop-shadow(0 0 8px rgba(255, 210, 75, 0.28));
+    }
+    50% {
+      filter: drop-shadow(0 12px 14px rgba(15, 7, 2, 0.55)) drop-shadow(0 0 18px rgba(255, 224, 95, 0.62));
+    }
+  }
+
+  /* --- PARROT ANIMATIONS (Gentle hops near treasure) --- */
+  #parrot-wrap .char-img {
+    animation: parrotPlayfulHop 4.2s ease-in-out infinite;
+  }
+  #parrot-wrap .deck-shadow {
+    animation: parrotShadowHop 4.2s ease-in-out infinite;
+  }
+  #parrot-wrap.turn-active .char-img {
+    animation: parrotExcitedHop 1.7s ease-in-out infinite;
+  }
+  #parrot-wrap.turn-active .deck-shadow {
+    animation: parrotShadowExcited 1.7s ease-in-out infinite;
+  }
+  #parrot-wrap.anim-jump .char-img {
+    animation: parrotAcrobaticJump 0.6s ease-in-out forwards;
+  }
+  #parrot-wrap.anim-win .char-img {
+    animation: parrotWinDance 0.85s ease-in-out infinite;
+  }
+  #parrot-wrap.anim-ruffle .char-img {
+    animation: parrotRuffle 0.48s ease-in-out forwards;
+  }
+
+  @keyframes parrotPlayfulHop {
+    0%, 55%, 100% { transform: translate(0, 0) rotate(0deg); }
+    25% { transform: translate(0, -2px) rotate(1deg); }
+    64% { transform: translate(0, 2px) scale(1.03, 0.96) rotate(-1deg); }
+    74% { transform: translate(-3px, -11px) scale(0.98, 1.03) rotate(-2.5deg); }
+    84% { transform: translate(0, 1px) scale(1.02, 0.98) rotate(1deg); }
+  }
+  @keyframes parrotShadowHop {
+    0%, 55%, 84%, 100% { transform: translateX(-50%) scale(1); opacity: 0.68; }
+    74% { transform: translateX(-52%) scale(0.84); opacity: 0.5; }
+  }
+  @keyframes parrotExcitedHop {
+    0%, 100% { transform: translateY(0) rotate(-1deg); }
+    50% { transform: translateY(-9px) rotate(2deg); }
+  }
+  @keyframes parrotShadowExcited {
+    0%, 100% { transform: translateX(-50%) scale(1); opacity: 0.7; }
+    50% { transform: translateX(-50%) scale(0.85); opacity: 0.5; }
+  }
+  @keyframes parrotAcrobaticJump {
+    0% { transform: translate(0, 0) rotate(0deg); }
+    45% { transform: translate(-7px, -18px) rotate(-5deg); }
+    100% { transform: translate(0, 0) rotate(0deg); }
+  }
+  @keyframes parrotWinDance {
+    0%, 100% { transform: translateY(0) rotate(-2.5deg); }
+    50% { transform: translateY(-15px) rotate(3.5deg); }
+  }
+  @keyframes parrotRuffle {
+    0%, 100% { transform: translateX(0) rotate(0deg); }
+    30% { transform: translateX(6px) rotate(3.5deg); }
+    65% { transform: translateX(-4px) rotate(-2.5deg); }
+  }
+
+  /* Center Board Container */
+  #stage {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  #board-wrapper {
+    position: relative;
+    width: min(50vw, 76vh);
+    height: min(50vw, 76vh);
+    max-width: 580px;
+    max-height: 580px;
+    min-width: 280px;
+    min-height: 280px;
+    transform: translateY(2vh);
+    pointer-events: auto;
+  }
+
+  /* Carved mahogany & brass sea-chest map frame */
+  #board-frame {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    padding: clamp(14px, 2.2%, 22px);
+    border-radius: 26px;
+    background:
+      repeating-linear-gradient(
+        14deg,
+        rgba(255, 195, 120, 0.04) 0px,
+        rgba(255, 195, 120, 0.04) 2px,
+        rgba(0, 0, 0, 0.07) 2px,
+        rgba(0, 0, 0, 0.07) 6px
+      ),
+      linear-gradient(145deg, #6d3b1c 0%, #4b250e 45%, #341707 100%);
+    border: 5px solid #d7a64d;
+    box-shadow:
+      0 22px 45px rgba(10, 18, 28, 0.65),
+      0 0 0 3px #42210b,
+      inset 0 3px 8px rgba(255, 224, 150, 0.45),
+      inset 0 -6px 14px rgba(15, 6, 2, 0.8);
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    gap: clamp(10px, 2.2%, 18px);
+  }
+
+  /* Corner brass rivets on the board frame */
+  .frame-rivet {
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 30% 30%, #fff2b8 0%, #d9a038 55%, #6e460d 100%);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.7), inset 0 1px 2px rgba(255, 255, 255, 0.7);
+    z-index: 6;
+    pointer-events: none;
+  }
+  .rivet-tl { top: 6px; left: 6px; }
+  .rivet-tr { top: 6px; right: 6px; }
+  .rivet-bl { bottom: 6px; left: 6px; }
+  .rivet-br { bottom: 6px; right: 6px; }
+
+  /* Rope dividers overlay */
+  #rope-grid-svg {
+    position: absolute;
+    inset: clamp(14px, 2.2%, 22px);
+    width: calc(100% - 2 * clamp(14px, 2.2%, 22px));
+    height: calc(100% - 2 * clamp(14px, 2.2%, 22px));
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  /* Aged parchment / carved-wood tiles */
+  .tile {
+    position: relative;
+    border-radius: 16px;
+    border: 2.5px solid #9f6f36;
+    background:
+      radial-gradient(circle at 25% 20%, rgba(255, 244, 210, 0.65) 0%, transparent 55%),
+      radial-gradient(circle at 80% 85%, rgba(168, 114, 52, 0.35) 0%, transparent 50%),
+      linear-gradient(155deg, #f1d9a7 0%, #dfc088 55%, #caa162 100%);
+    box-shadow:
+      0 6px 12px rgba(18, 8, 2, 0.55),
+      inset 0 2px 4px rgba(255, 247, 224, 0.8),
+      inset 0 -4px 8px rgba(120, 74, 28, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, filter 0.2s ease;
+    overflow: hidden;
+    z-index: 5;
+  }
+
+  /* Subtle parchment inner border */
+  .tile::before {
+    content: '';
+    position: absolute;
+    inset: 5px;
+    border-radius: 11px;
+    border: 1.5px solid rgba(133, 84, 34, 0.32);
+    pointer-events: none;
+  }
+
+  .tile.available:hover {
+    transform: translateY(-4px) scale(1.035);
+    box-shadow:
+      0 12px 20px rgba(18, 8, 2, 0.6),
+      0 0 18px rgba(255, 215, 100, 0.75),
+      inset 0 2px 6px rgba(255, 250, 232, 0.95);
+    border-color: #f6cd6c;
+    filter: brightness(1.06);
+  }
+
+  .tile.available:active {
+    transform: translateY(0) scale(0.98);
+  }
+
+  .tile.claimed {
+    cursor: default;
+    background:
+      radial-gradient(circle at 50% 45%, #d6b274 0%, #b5894b 75%, #8f6330 100%);
+    box-shadow:
+      inset 0 4px 10px rgba(40, 18, 5, 0.55),
+      0 2px 4px rgba(0, 0, 0, 0.35);
+  }
+
+  .tile.win-tile {
+    border-color: #ffe37a;
+    box-shadow:
+      0 0 24px rgba(255, 215, 70, 0.95),
+      inset 0 0 16px rgba(255, 235, 140, 0.75);
+    animation: winTilePulse 0.9s ease-in-out infinite alternate;
+  }
+
+  .tile.ai-target {
+    border-color: #63f5dc;
+    box-shadow:
+      0 0 24px rgba(64, 240, 210, 0.95),
+      inset 0 0 14px rgba(145, 255, 235, 0.7);
+    transform: scale(1.05);
+  }
+
+  @keyframes winTilePulse {
+    from { filter: brightness(1.05); transform: scale(1); }
+    to { filter: brightness(1.22); transform: scale(1.03); }
+  }
+
+  .tile-expr {
+    font-family: 'Fredoka', sans-serif;
+    font-size: clamp(22px, 3.1vw, 38px);
+    font-weight: 700;
+    color: #3a1d0a;
+    text-shadow: 0 1px 0 rgba(255, 240, 200, 0.75);
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  /* Stamped X / O SVG container */
+  .mark-svg {
+    width: 82%;
+    height: 82%;
+    filter: drop-shadow(0 5px 6px rgba(25, 10, 2, 0.55));
+    animation: stampImpact 0.42s cubic-bezier(0.22, 1.4, 0.36, 1) forwards;
+    pointer-events: none;
+  }
+
+  @keyframes stampImpact {
+    0% { transform: scale(1.85) rotate(-18deg); opacity: 0; }
+    60% { transform: scale(0.92) rotate(5deg); opacity: 1; }
+    100% { transform: scale(1) rotate(0deg); opacity: 1; }
+  }
+
+  /* Win line SVG */
+  #win-line-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 8;
+    pointer-events: none;
+  }
+
+  /* Captain's Medallion Overlay */
+  #medallion-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    background: radial-gradient(circle at center, rgba(18, 12, 6, 0.42) 0%, rgba(10, 18, 28, 0.62) 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+  }
+
+  #medallion-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  #medallion {
+    position: relative;
+    width: min(86vw, 430px);
+    padding: clamp(24px, 3.8vh, 36px) clamp(22px, 3.2vw, 34px) clamp(26px, 4vh, 38px);
+    border-radius: 44px;
+    background:
+      radial-gradient(circle at 30% 20%, rgba(255, 242, 200, 0.7) 0%, transparent 55%),
+      linear-gradient(155deg, #f3dca8 0%, #dec084 55%, #c59b5c 100%);
+    border: 7px solid #d4a146;
+    box-shadow:
+      0 26px 55px rgba(8, 12, 18, 0.75),
+      0 0 0 4px #4d280f,
+      0 0 35px rgba(255, 205, 90, 0.35),
+      inset 0 4px 10px rgba(255, 248, 224, 0.85),
+      inset 0 -8px 16px rgba(115, 68, 24, 0.5);
+    transform: scale(0.75) translateY(20px);
+    transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: clamp(16px, 2.8vh, 24px);
+  }
+
+  #medallion-backdrop.open #medallion {
+    transform: scale(1) translateY(0);
+  }
+
+  /* Decorative inner brass ring */
+  #medallion::before {
+    content: '';
+    position: absolute;
+    inset: 8px;
+    border-radius: 34px;
+    border: 2px dashed rgba(135, 82, 28, 0.45);
+    pointer-events: none;
+  }
+
+  #medallion-close {
+    position: absolute;
+    top: -14px;
+    right: -14px;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    border: 3px solid #f5d27a;
+    background: radial-gradient(circle at 35% 30%, #9b3524 0%, #631b11 70%, #3d0d07 100%);
+    color: #ffe8a3;
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 5px 12px rgba(0, 0, 0, 0.6), inset 0 2px 3px rgba(255, 210, 170, 0.5);
+    transition: transform 0.15s ease;
+    z-index: 3;
+  }
+  #medallion-close:hover { transform: scale(1.12) rotate(90deg); }
+  #medallion-close:active { transform: scale(0.95); }
+
+  #medallion-question {
+    font-family: 'Fredoka', sans-serif;
+    font-size: clamp(32px, 4.8vw, 48px);
+    font-weight: 700;
+    color: #361907;
+    text-shadow: 0 2px 0 rgba(255, 244, 210, 0.85);
+    letter-spacing: 1px;
+    padding: 8px 26px;
+    border-radius: 22px;
+    background: linear-gradient(180deg, rgba(162, 112, 52, 0.18) 0%, rgba(162, 112, 52, 0.06) 100%);
+    border: 2px solid rgba(140, 88, 34, 0.35);
+    white-space: nowrap;
+  }
+
+  #doubloon-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: clamp(12px, 2vw, 20px);
+    width: 100%;
+    max-width: 310px;
+  }
+
+  .doubloon-btn {
+    position: relative;
+    height: clamp(64px, 9.5vh, 84px);
+    border-radius: 50px;
+    border: 4px solid #ffe48f;
+    background:
+      radial-gradient(circle at 32% 24%, #fff2b2 0%, #eab543 42%, #b5771b 85%, #84500c 100%);
+    box-shadow:
+      0 7px 14px rgba(32, 14, 2, 0.55),
+      inset 0 3px 5px rgba(255, 252, 224, 0.85),
+      inset 0 -4px 8px rgba(105, 56, 6, 0.7);
+    font-family: 'Fredoka', sans-serif;
+    font-size: clamp(28px, 3.8vw, 40px);
+    font-weight: 700;
+    color: #3d1d05;
+    text-shadow: 0 1px 0 rgba(255, 240, 175, 0.85);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.15s ease, filter 0.15s ease;
+    outline: none;
+  }
+
+  .doubloon-btn::after {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    border-radius: 44px;
+    border: 1.5px dashed rgba(112, 62, 10, 0.45);
+    pointer-events: none;
+  }
+
+  .doubloon-btn:hover {
+    transform: translateY(-3px) scale(1.06);
+    box-shadow:
+      0 11px 20px rgba(32, 14, 2, 0.6),
+      0 0 18px rgba(255, 220, 95, 0.8),
+      inset 0 3px 6px rgba(255, 252, 224, 0.95);
+    filter: brightness(1.08);
+  }
+
+  .doubloon-btn:active {
+    transform: translateY(1px) scale(0.96);
+  }
+
+  .doubloon-btn.wrong-wobble {
+    animation: coinWobble 0.42s ease-in-out;
+    background: radial-gradient(circle at 35% 30%, #e07b63 0%, #a83c28 65%, #691c10 100%);
+    border-color: #f2a896;
+    color: #fff0d8;
+    text-shadow: 0 2px 3px rgba(0, 0, 0, 0.6);
+  }
+
+  .doubloon-btn.correct-flash {
+    transform: scale(1.12);
+    box-shadow: 0 0 28px rgba(255, 235, 110, 1);
+    filter: brightness(1.25);
+  }
+
+  @keyframes coinWobble {
+    0%, 100% { transform: translateX(0) rotate(0deg); }
+    20% { transform: translateX(-10px) rotate(-6deg); }
+    45% { transform: translateX(10px) rotate(6deg); }
+    70% { transform: translateX(-7px) rotate(-4deg); }
+    88% { transform: translateX(5px) rotate(3deg); }
+  }
+</style>
+</head>
+<body>
+
+<!-- Full-bleed living ocean, ship deck & animated characters canvas -->
+<canvas id="bgCanvas"></canvas>
+
+<!-- Local PNG Characters & Treasure Chest Layer -->
+<div id="characters-layer">
+  <div id="pirate-wrap" class="deck-prop" aria-label="Pirate">
+    <div id="pirate-aura" class="turn-aura"></div>
+    <div class="deck-shadow"></div>
+    <img id="img-pirate" class="char-img" src="пырат.png" alt="Pirate">
+  </div>
+
+  <div id="treasure-wrap" class="deck-prop" aria-label="Treasure">
+    <div class="deck-shadow"></div>
+    <img id="img-treasure" class="char-img" src="скарби.png" alt="Treasure">
+  </div>
+
+  <div id="parrot-wrap" class="deck-prop" aria-label="Parrot">
+    <div id="parrot-aura" class="turn-aura"></div>
+    <div class="deck-shadow"></div>
+    <img id="img-parrot" class="char-img" src="папуга.png" alt="Parrot">
+  </div>
+</div>
+
+<!-- Minimalist top-right brass icon bar (zero text) -->
+<div id="top-bar">
+  <!-- Operation Mode: ± / + / − -->
+  <button id="btn-mode" class="brass-btn mode-symbol" aria-label="Mode">±</button>
+
+  <!-- 1P vs 2P Toggle -->
+  <button id="btn-players" class="brass-btn" aria-label="Players">
+    <svg id="icon-players" viewBox="0 0 36 36" fill="none"></svg>
+  </button>
+
+  <!-- Sound Toggle -->
+  <button id="btn-sound" class="brass-btn" aria-label="Sound">
+    <svg id="icon-sound" viewBox="0 0 36 36" fill="none"></svg>
+  </button>
+
+  <!-- Next / New Board Arrow -->
+  <button id="btn-next" class="brass-btn" aria-label="Next">
+    <svg viewBox="0 0 36 36" fill="none">
+      <path d="M7 18H28M28 18L19 9M28 18L19 27" stroke="#ffe8a3" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </button>
+</div>
+
+<!-- Center 3x3 Carved Mahogany & Brass Game Board -->
+<div id="stage">
+  <div id="board-wrapper">
+    <div id="board-frame">
+      <div class="frame-rivet rivet-tl"></div>
+      <div class="frame-rivet rivet-tr"></div>
+      <div class="frame-rivet rivet-bl"></div>
+      <div class="frame-rivet rivet-br"></div>
+
+      <!-- Twisted hemp rope dividers -->
+      <svg id="rope-grid-svg" viewBox="0 0 300 300" preserveAspectRatio="none">
+        <defs>
+          <pattern id="ropeH" width="16" height="8" patternUnits="userSpaceOnUse">
+            <path d="M0 4 Q4 0 8 4 T16 4" stroke="#d8a862" stroke-width="3.2" fill="none"/>
+            <path d="M0 4 Q4 8 8 4 T16 4" stroke="#8a5a26" stroke-width="2" fill="none"/>
+          </pattern>
+          <pattern id="ropeV" width="8" height="16" patternUnits="userSpaceOnUse">
+            <path d="M4 0 Q0 4 4 8 T4 16" stroke="#d8a862" stroke-width="3.2" fill="none"/>
+            <path d="M4 0 Q8 4 4 8 T4 16" stroke="#8a5a26" stroke-width="2" fill="none"/>
+          </pattern>
+        </defs>
+        <rect x="0" y="96" width="300" height="8" fill="url(#ropeH)" rx="4"/>
+        <rect x="0" y="196" width="300" height="8" fill="url(#ropeH)" rx="4"/>
+        <rect x="96" y="0" width="8" height="300" fill="url(#ropeV)" rx="4"/>
+        <rect x="196" y="0" width="8" height="300" fill="url(#ropeV)" rx="4"/>
+      </svg>
+
+      <!-- 9 interactive tiles injected by JS -->
+    </div>
+
+    <!-- Animated glowing golden win rope -->
+    <svg id="win-line-svg" viewBox="0 0 300 300" preserveAspectRatio="none"></svg>
+  </div>
+</div>
+
+<!-- Captain's Medallion Math Solving Overlay -->
+<div id="medallion-backdrop">
+  <div id="medallion">
+    <button id="medallion-close" aria-label="Close">×</button>
+    <div id="medallion-question">8 + 7 = ?</div>
+    <div id="doubloon-grid"></div>
+  </div>
+</div>
+
+<!-- Foreground FX Canvas: Octopus reaching tentacle, doubloons, sparkles, water droplets -->
+<canvas id="fxCanvas"></canvas>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ============================================================================
+   * 1. PROCEDURAL WEB AUDIO ENGINE (No external audio files)
+   * ========================================================================== */
+  const SoundEngine = (() => {
+    let ctx = null;
+    let muted = false;
+
+    function ensureCtx() {
+      if (!ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) ctx = new AudioCtx();
+      }
+      if (ctx && ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+      return ctx;
+    }
+
+    function playTone(freq, type, startTime, duration, vol = 0.15, freqEnd = null) {
+      const c = ensureCtx();
+      if (!c || muted) return;
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, startTime);
+      if (freqEnd !== null) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), startTime + duration);
+      }
+      gain.gain.setValueAtTime(0.001, startTime);
+      gain.gain.linearRampToValueAtTime(vol, startTime + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+      osc.connect(gain);
+      gain.connect(c.destination);
+      osc.start(startTime);
+      osc.stop(startTime + duration + 0.02);
+    }
+
+    function playNoise(startTime, duration, filterFreq, vol = 0.12) {
+      const c = ensureCtx();
+      if (!c || muted) return;
+      const bufferSize = Math.floor(c.sampleRate * duration);
+      const buffer = c.createBuffer(1, bufferSize, c.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
+      }
+      const src = c.createBufferSource();
+      src.buffer = buffer;
+      const filter = c.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(filterFreq, startTime);
+      const gain = c.createGain();
+      gain.gain.setValueAtTime(vol, startTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(c.destination);
+      src.start(startTime);
+    }
+
+    return {
+      isMuted: () => muted,
+      toggleMute() {
+        muted = !muted;
+        if (!muted) this.woodClick();
+        return muted;
+      },
+      woodClick() {
+        const c = ensureCtx();
+        if (!c || muted) return;
+        const t = c.currentTime;
+        playTone(320, 'triangle', t, 0.06, 0.14, 140);
+        playNoise(t, 0.04, 1200, 0.06);
+      },
+      coinChime() {
+        const c = ensureCtx();
+        if (!c || muted) return;
+        const t = c.currentTime;
+        playTone(1046.5, 'sine', t, 0.18, 0.14);
+        playTone(1318.5, 'sine', t + 0.06, 0.22, 0.14);
+        playTone(1567.98, 'triangle', t + 0.12, 0.32, 0.16);
+      },
+      saberStamp() {
+        const c = ensureCtx();
+        if (!c || muted) return;
+        const t = c.currentTime;
+        // Wooden thud + metallic saber clash
+        playTone(130, 'sine', t, 0.14, 0.22, 55);
+        playTone(1850, 'sawtooth', t + 0.02, 0.18, 0.07, 920);
+        playTone(2400, 'triangle', t + 0.03, 0.22, 0.08, 1600);
+        playNoise(t + 0.02, 0.12, 3200, 0.1);
+      },
+      octopusStamp() {
+        const c = ensureCtx();
+        if (!c || muted) return;
+        const t = c.currentTime;
+        // Cheerful parrot chirp / whistle + wooden stamp
+        playTone(1350, 'sine', t, 0.08, 0.14, 2150);
+        playTone(1950, 'triangle', t + 0.08, 0.11, 0.13, 1250);
+        playTone(125, 'triangle', t + 0.06, 0.12, 0.18, 65);
+      },
+      parrotWhistle() {
+        const c = ensureCtx();
+        if (!c || muted) return;
+        const t = c.currentTime;
+        playTone(1150, 'sine', t, 0.09, 0.13, 1850);
+        playTone(1850, 'sine', t + 0.09, 0.12, 0.13, 2400);
+        playTone(2200, 'triangle', t + 0.21, 0.09, 0.1, 1500);
+      },
+      wrongSplash() {
+        const c = ensureCtx();
+        if (!c || muted) return;
+        const t = c.currentTime;
+        // Comedic descending boing + water splash
+        playTone(360, 'sawtooth', t, 0.18, 0.11, 170);
+        playTone(250, 'triangle', t + 0.12, 0.24, 0.13, 110);
+        playNoise(t + 0.08, 0.22, 1400, 0.1);
+      },
+      winFanfare() {
+        const c = ensureCtx();
+        if (!c || muted) return;
+        const t = c.currentTime;
+        // Triumphant pirate-style arpeggio
+        const notes = [
+          { f: 523.25, d: 0.14, at: 0.0 },
+          { f: 659.25, d: 0.14, at: 0.12 },
+          { f: 783.99, d: 0.14, at: 0.24 },
+          { f: 1046.5, d: 0.28, at: 0.36 },
+          { f: 783.99, d: 0.14, at: 0.56 },
+          { f: 1046.5, d: 0.55, at: 0.70 }
+        ];
+        notes.forEach(n => {
+          playTone(n.f, 'triangle', t + n.at, n.d, 0.16);
+          playTone(n.f * 0.5, 'sine', t + n.at, n.d, 0.1);
+        });
+      },
+      drawChord() {
+        const c = ensureCtx();
+        if (!c || muted) return;
+        const t = c.currentTime;
+        playTone(392, 'triangle', t, 0.2, 0.12);
+        playTone(349.23, 'triangle', t + 0.18, 0.3, 0.12);
+      }
+    };
+  })();
+
+  /* ============================================================================
+   * 2. MATH PROBLEM GENERATOR (Crossing the First Ten / Перехід через 10)
+   * ========================================================================== */
+  const MathDeck = (() => {
+    const addPool = [];
+    const subPool = [];
+
+    // Addition: 2 <= a, b <= 9 and 11 <= a + b <= 18
+    for (let a = 2; a <= 9; a++) {
+      for (let b = 2; b <= 9; b++) {
+        if (a + b >= 11 && a + b <= 18) {
+          addPool.push({ a, b, op: '+', ans: a + b, text: `${a} + ${b}` });
+        }
+      }
+    }
+
+    // Subtraction: 11 <= a <= 18, 2 <= b <= 9, 2 <= a - b <= 9
+    for (let a = 11; a <= 18; a++) {
+      for (let b = 2; b <= 9; b++) {
+        const diff = a - b;
+        if (diff >= 2 && diff <= 9) {
+          subPool.push({ a, b, op: '−', ans: diff, text: `${a} − ${b}` });
+        }
+      }
+    }
+
+    function shuffle(arr) {
+      const copy = arr.slice();
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    let queues = {
+      mixed: [],
+      add: [],
+      sub: []
+    };
+
+    function refill(mode) {
+      if (mode === 'add') queues.add = shuffle(addPool);
+      else if (mode === 'sub') queues.sub = shuffle(subPool);
+      else queues.mixed = shuffle([...addPool, ...subPool]);
+    }
+
+    function drawNine(mode) {
+      const result = [];
+      const usedTexts = new Set();
+      while (result.length < 9) {
+        if (queues[mode].length === 0) refill(mode);
+        const item = queues[mode].pop();
+        if (!usedTexts.has(item.text)) {
+          usedTexts.add(item.text);
+          result.push(item);
+        }
+      }
+      return result;
+    }
+
+    function buildChoices(correctAns) {
+      const set = new Set([correctAns]);
+      const offsets = shuffle([-3, -2, -1, 1, 2, 3]);
+      for (const off of offsets) {
+        if (set.size >= 4) break;
+        const candidate = correctAns + off;
+        if (candidate >= 1 && candidate <= 20) {
+          set.add(candidate);
+        }
+      }
+      let fallback = 1;
+      while (set.size < 4) {
+        if (!set.has(fallback)) set.add(fallback);
+        fallback++;
+      }
+      return shuffle(Array.from(set));
+    }
+
+    return { drawNine, buildChoices };
+  })();
+
+  /* ============================================================================
+   * 3. SVG ASSETS (Crossed Pirate Cutlasses for X, Brass Ship's Wheel for O, Icons)
+   * ========================================================================== */
+  function createXMarkSVG() {
+    return `
+      <svg class="mark-svg" viewBox="0 0 120 120" fill="none">
+        <defs>
+          <linearGradient id="bladeG1" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#fff8d6"/>
+            <stop offset="45%" stop-color="#f2c45a"/>
+            <stop offset="100%" stop-color="#a86d19"/>
+          </linearGradient>
+          <linearGradient id="bladeG2" x1="1" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#ffffff"/>
+            <stop offset="50%" stop-color="#e5b342"/>
+            <stop offset="100%" stop-color="#8f5810"/>
+          </linearGradient>
+          <linearGradient id="hiltG" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#7c411c"/>
+            <stop offset="100%" stop-color="#381807"/>
+          </linearGradient>
+        </defs>
+        <!-- Cutlass 1 (Bottom-Left to Top-Right) -->
+        <g transform="rotate(45 60 60)">
+          <path d="M55 12 C62 8 69 16 66 40 L64 82 L54 82 L54 24 Z" fill="url(#bladeG1)" stroke="#5c3608" stroke-width="2.5"/>
+          <path d="M58 18 L58 78" stroke="#fff6d1" stroke-width="1.8" stroke-linecap="round" opacity="0.8"/>
+          <!-- Brass handguard -->
+          <path d="M44 82 Q60 76 76 82 Q76 89 60 88 Q44 89 44 82 Z" fill="#f5c95b" stroke="#613908" stroke-width="2"/>
+          <path d="M72 84 Q80 96 66 108" stroke="#e5b13d" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+          <!-- Wooden grip & pommel -->
+          <rect x="54.5" y="87" width="11" height="19" rx="3" fill="url(#hiltG)" stroke="#2b1204" stroke-width="2"/>
+          <circle cx="60" cy="108" r="6" fill="#f5c95b" stroke="#5c3608" stroke-width="2"/>
+        </g>
+        <!-- Cutlass 2 (Top-Left to Bottom-Right) -->
+        <g transform="rotate(-45 60 60)">
+          <path d="M55 12 C62 8 69 16 66 40 L64 82 L54 82 L54 24 Z" fill="url(#bladeG2)" stroke="#5c3608" stroke-width="2.5"/>
+          <path d="M58 18 L58 78" stroke="#fff8db" stroke-width="1.8" stroke-linecap="round" opacity="0.85"/>
+          <path d="M44 82 Q60 76 76 82 Q76 89 60 88 Q44 89 44 82 Z" fill="#f5c95b" stroke="#613908" stroke-width="2"/>
+          <path d="M48 84 Q40 96 54 108" stroke="#e5b13d" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+          <rect x="54.5" y="87" width="11" height="19" rx="3" fill="url(#hiltG)" stroke="#2b1204" stroke-width="2"/>
+          <circle cx="60" cy="108" r="6" fill="#f5c95b" stroke="#5c3608" stroke-width="2"/>
+        </g>
+        <!-- Center brass stud -->
+        <circle cx="60" cy="60" r="6" fill="#fff0a6" stroke="#6e4209" stroke-width="2"/>
+      </svg>
+    `;
+  }
+
+  function createOMarkSVG() {
+    let spokes = '';
+    for (let i = 0; i < 8; i++) {
+      const deg = i * 45;
+      spokes += `
+        <g transform="rotate(${deg} 60 60)">
+          <rect x="56.5" y="6" width="7" height="22" rx="3.5" fill="url(#brassRing)" stroke="#593308" stroke-width="1.8"/>
+          <circle cx="60" cy="8" r="4.2" fill="#ffe89c" stroke="#593308" stroke-width="1.5"/>
+          <rect x="57.5" y="28" width="5" height="20" fill="#a86820" stroke="#593308" stroke-width="1.4"/>
+        </g>
+      `;
+    }
+    return `
+      <svg class="mark-svg" viewBox="0 0 120 120" fill="none">
+        <defs>
+          <radialGradient id="brassRing" cx="35%" cy="30%" r="70%">
+            <stop offset="0%" stop-color="#fff4bf"/>
+            <stop offset="45%" stop-color="#e4a93b"/>
+            <stop offset="100%" stop-color="#875011"/>
+          </radialGradient>
+        </defs>
+        ${spokes}
+        <!-- Outer brass & mahogany ship wheel ring -->
+        <circle cx="60" cy="60" r="35" stroke="#593308" stroke-width="15"/>
+        <circle cx="60" cy="60" r="35" stroke="url(#brassRing)" stroke-width="11"/>
+        <circle cx="60" cy="60" r="35" stroke="#fff3be" stroke-width="1.5" stroke-dasharray="6 8" opacity="0.75"/>
+        <!-- Inner compass hub -->
+        <circle cx="60" cy="60" r="14" fill="url(#brassRing)" stroke="#593308" stroke-width="2.5"/>
+        <circle cx="60" cy="60" r="6" fill="#2d6e7e" stroke="#ffe794" stroke-width="2"/>
+      </svg>
+    `;
+  }
+
+  function updateIconButtons() {
+    const modeBtn = document.getElementById('btn-mode');
+    modeBtn.textContent = state.opMode === 'mixed' ? '±' : (state.opMode === 'add' ? '+' : '−');
+
+    const playersSvg = document.getElementById('icon-players');
+    if (state.twoPlayer) {
+      playersSvg.innerHTML = `
+        <circle cx="13" cy="13" r="4.5" fill="#ffe8a3"/>
+        <path d="M5.5 27 C5.5 21.5 9 19 13 19 C17 19 20.5 21.5 20.5 27" stroke="#ffe8a3" stroke-width="3" stroke-linecap="round" fill="none"/>
+        <circle cx="24" cy="14" r="4" fill="#ffe8a3" opacity="0.88"/>
+        <path d="M18.5 27 C19 22.5 21.5 20.5 24.5 20.5 C27.8 20.5 30.5 22.8 30.5 27" stroke="#ffe8a3" stroke-width="2.8" stroke-linecap="round" fill="none" opacity="0.88"/>
+      `;
+    } else {
+      playersSvg.innerHTML = `
+        <circle cx="18" cy="12.5" r="5.5" fill="#ffe8a3"/>
+        <path d="M8 28 C8 21.5 12.5 19 18 19 C23.5 19 28 21.5 28 28" stroke="#ffe8a3" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+      `;
+    }
+
+    const soundSvg = document.getElementById('icon-sound');
+    if (SoundEngine.isMuted()) {
+      soundSvg.innerHTML = `
+        <path d="M7 14 H12 L19 8 V28 L12 22 H7 Z" fill="#ffe8a3" opacity="0.65"/>
+        <path d="M23 13 L30 23 M30 13 L23 23" stroke="#ff9c7a" stroke-width="3.2" stroke-linecap="round"/>
+      `;
+    } else {
+      soundSvg.innerHTML = `
+        <path d="M7 14 H12 L19 8 V28 L12 22 H7 Z" fill="#ffe8a3"/>
+        <path d="M23 13.5 C25.5 15.5 25.5 20.5 23 22.5" stroke="#ffe8a3" stroke-width="2.8" stroke-linecap="round" fill="none"/>
+        <path d="M26.5 10 C31 14 31 22 26.5 26" stroke="#ffe8a3" stroke-width="2.8" stroke-linecap="round" fill="none"/>
+      `;
+    }
+  }
+
+  /* ============================================================================
+   * 4. GAME STATE & CORE LOGIC
+   * ========================================================================== */
+  const WIN_LINES = [
+    [0, 1, 2], [3, 4, 5], [6, 7, 8],
+    [0, 3, 6], [1, 4, 7], [2, 5, 8],
+    [0, 4, 8], [2, 4, 6]
+  ];
+
+  const state = {
+    board: Array(9).fill(null),
+    problems: [],
+    turn: 'X',
+    opMode: 'mixed', // 'mixed' | 'add' | 'sub'
+    twoPlayer: false,
+    selectedIdx: null,
+    locked: false,
+    gameOver: false,
+    winLine: null,
+    autoResetTimer: null,
+    aiTimer: null
+  };
+
+  // Character animation states (DOM PNG classes)
+  const pirateWrap = document.getElementById('pirate-wrap');
+  const parrotWrap = document.getElementById('parrot-wrap');
+  const treasureWrap = document.getElementById('treasure-wrap');
+  const pirateAura = document.getElementById('pirate-aura');
+  const parrotAura = document.getElementById('parrot-aura');
+  const nextBtnEl = document.getElementById('btn-next');
+
+  const charTimers = { pirate: null, parrot: null, treasure: null };
+
+  function updateTurnAuras() {
+    const pirateTurn = !state.gameOver && state.turn === 'X';
+    const parrotTurn = !state.gameOver && state.turn === 'O';
+    pirateAura.classList.toggle('active', pirateTurn);
+    parrotAura.classList.toggle('active', parrotTurn);
+    pirateWrap.classList.toggle('turn-active', pirateTurn);
+    parrotWrap.classList.toggle('turn-active', parrotTurn);
+  }
+
+  function triggerCharAnim(who, cls, durationMs = 700) {
+    const el = who === 'pirate' ? pirateWrap : (who === 'parrot' ? parrotWrap : treasureWrap);
+    clearTimeout(charTimers[who]);
+    el.classList.remove('anim-lunge', 'anim-win', 'anim-recoil', 'anim-jump', 'anim-ruffle', 'anim-bounce');
+    void el.offsetWidth; // force reflow for replay
+    el.classList.add(cls);
+    if (durationMs > 0) {
+      charTimers[who] = setTimeout(() => {
+        el.classList.remove(cls);
+      }, durationMs);
+    }
+  }
+
+  function getElCenter(el) {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height * 0.45 };
+  }
+
+  // Subtle SVG fallback ONLY if local PNGs cannot load (e.g. online preview)
+  function attachImageFallbacks() {
+    const imgPirate = document.getElementById('img-pirate');
+    const imgParrot = document.getElementById('img-parrot');
+    const imgTreasure = document.getElementById('img-treasure');
+
+    imgPirate.onerror = () => {
+      imgPirate.onerror = null;
+      imgPirate.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260"><circle cx="100" cy="75" r="36" fill="#e8a87c"/><path d="M55 58 Q100 18 145 58 Z" fill="#241a18" stroke="#e5b342" stroke-width="4"/><rect x="64" y="115" width="72" height="90" rx="18" fill="#1f3a5e" stroke="#e5b342" stroke-width="4"/><rect x="64" y="165" width="72" height="14" fill="#a82820"/><circle cx="88" cy="72" r="7" fill="#1f120b"/><circle cx="114" cy="72" r="5" fill="#1e3a52"/></svg>`
+      );
+    };
+    imgParrot.onerror = () => {
+      imgParrot.onerror = null;
+      imgParrot.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 220"><ellipse cx="105" cy="118" rx="44" ry="56" fill="#e0362a"/><ellipse cx="122" cy="126" rx="22" ry="38" fill="#1d8cd8"/><circle cx="96" cy="64" r="28" fill="#e0362a"/><path d="M68 62 Q48 70 64 84 Z" fill="#f5c948"/><circle cx="88" cy="58" r="7" fill="#fff"/><circle cx="86" cy="58" r="3.5" fill="#111"/></svg>`
+      );
+    };
+    imgTreasure.onerror = () => {
+      imgTreasure.onerror = null;
+      imgTreasure.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 180"><rect x="30" y="75" width="160" height="82" rx="12" fill="#6b3814" stroke="#e5b342" stroke-width="6"/><ellipse cx="110" cy="75" rx="76" ry="26" fill="#f7c948"/><circle cx="85" cy="68" r="12" fill="#ffe878"/><circle cx="125" cy="65" r="14" fill="#ffe878"/><rect x="96" y="96" width="28" height="24" rx="5" fill="#f5c948"/></svg>`
+      );
+    };
+  }
+
+  const boardFrameEl = document.getElementById('board-frame');
+  const winLineSvg = document.getElementById('win-line-svg');
+  const medallionBackdrop = document.getElementById('medallion-backdrop');
+  const medallionQuestion = document.getElementById('medallion-question');
+  const doubloonGrid = document.getElementById('doubloon-grid');
+
+  function getTileCenter(idx) {
+    const tile = boardFrameEl.querySelector(`.tile[data-idx="${idx}"]`);
+    if (!tile) return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    const r = tile.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+
+  function buildBoard() {
+    clearTimeout(state.autoResetTimer);
+    clearTimeout(state.aiTimer);
+    closeMedallion();
+
+    state.board = Array(9).fill(null);
+    state.problems = MathDeck.drawNine(state.opMode);
+    state.turn = 'X';
+    state.selectedIdx = null;
+    state.locked = false;
+    state.gameOver = false;
+    state.winLine = null;
+    nextBtnEl.classList.remove('pulse-next');
+    pirateWrap.classList.remove('anim-lunge', 'anim-win', 'anim-recoil');
+    parrotWrap.classList.remove('anim-jump', 'anim-win', 'anim-ruffle');
+    treasureWrap.classList.remove('anim-bounce');
+    updateTurnAuras();
+    winLineSvg.innerHTML = '';
+
+    // Remove old tiles
+    boardFrameEl.querySelectorAll('.tile').forEach(el => el.remove());
+
+    for (let i = 0; i < 9; i++) {
+      const tile = document.createElement('button');
+      tile.className = 'tile available';
+      tile.dataset.idx = i;
+      tile.innerHTML = `<span class="tile-expr">${state.problems[i].text}</span>`;
+      tile.addEventListener('click', () => onTileClick(i));
+      boardFrameEl.appendChild(tile);
+    }
+  }
+
+  function onTileClick(idx) {
+    if (state.locked || state.gameOver || state.board[idx] !== null) return;
+    if (!state.twoPlayer && state.turn === 'O') return;
+
+    SoundEngine.woodClick();
+    state.selectedIdx = idx;
+    openMedallion(idx);
+  }
+
+  function openMedallion(idx) {
+    const prob = state.problems[idx];
+    medallionQuestion.textContent = `${prob.text} = ?`;
+    doubloonGrid.innerHTML = '';
+
+    const choices = MathDeck.buildChoices(prob.ans);
+    choices.forEach(num => {
+      const btn = document.createElement('button');
+      btn.className = 'doubloon-btn';
+      btn.textContent = num;
+      btn.addEventListener('click', () => onAnswerClick(btn, num, prob.ans));
+      doubloonGrid.appendChild(btn);
+    });
+
+    medallionBackdrop.classList.add('open');
+  }
+
+  function closeMedallion() {
+    medallionBackdrop.classList.remove('open');
+    state.selectedIdx = null;
+  }
+
+  function onAnswerClick(btn, chosen, correct) {
+    if (state.locked || state.selectedIdx === null) return;
+    state.locked = true;
+    const idx = state.selectedIdx;
+    const tilePos = getTileCenter(idx);
+
+    if (chosen === correct) {
+      btn.classList.add('correct-flash');
+      SoundEngine.coinChime();
+      spawnCoinBurst(tilePos.x, tilePos.y, 18);
+
+      setTimeout(() => {
+        closeMedallion();
+        stampCell(idx, state.turn);
+      }, 220);
+    } else {
+      btn.classList.add('wrong-wobble');
+      SoundEngine.wrongSplash();
+      const btnRect = btn.getBoundingClientRect();
+      spawnWaterSplash(btnRect.left + btnRect.width / 2, btnRect.top + btnRect.height / 2, 16);
+
+      if (state.turn === 'X') {
+        triggerCharAnim('pirate', 'anim-recoil', 600);
+        const pPos = getElCenter(pirateWrap);
+        spawnDust(pPos.x, pPos.y + 40, 10);
+        triggerCharAnim('parrot', 'anim-jump', 700);
+      } else {
+        triggerCharAnim('parrot', 'anim-ruffle', 550);
+        const oPos = getElCenter(parrotWrap);
+        spawnFeathers(oPos.x, oPos.y, 7);
+        triggerCharAnim('pirate', 'anim-lunge', 650);
+      }
+
+      setTimeout(() => {
+        closeMedallion();
+        // Tile remains unclaimed, turn passes to opponent
+        state.turn = state.turn === 'X' ? 'O' : 'X';
+        state.locked = false;
+        updateTurnAuras();
+        if (!state.twoPlayer && state.turn === 'O') {
+          triggerParrotAI();
+        }
+      }, 520);
+    }
+  }
+
+  function stampCell(idx, player) {
+    state.board[idx] = player;
+    const tile = boardFrameEl.querySelector(`.tile[data-idx="${idx}"]`);
+    if (tile) {
+      tile.classList.remove('available', 'ai-target');
+      tile.classList.add('claimed');
+      tile.innerHTML = player === 'X' ? createXMarkSVG() : createOMarkSVG();
+    }
+
+    const pos = getTileCenter(idx);
+    if (player === 'X') {
+      SoundEngine.saberStamp();
+      spawnSparkles(pos.x, pos.y, 18);
+      triggerCharAnim('pirate', 'anim-lunge', 680);
+      const pPos = getElCenter(pirateWrap);
+      spawnSparkles(pPos.x + 20, pPos.y - 20, 12);
+    } else {
+      SoundEngine.octopusStamp();
+      spawnFeathers(pos.x, pos.y, 12);
+      spawnSparkles(pos.x, pos.y, 10);
+      triggerCharAnim('parrot', 'anim-jump', 620);
+    }
+
+    // Check win or draw
+    const win = checkWin();
+    if (win) {
+      handleWin(win, player);
+      return;
+    }
+
+    if (state.board.every(c => c !== null)) {
+      handleDraw();
+      return;
+    }
+
+    // Switch turn
+    state.turn = player === 'X' ? 'O' : 'X';
+    state.locked = false;
+    updateTurnAuras();
+
+    if (!state.twoPlayer && state.turn === 'O') {
+      triggerParrotAI();
+    }
+  }
+
+  function checkWin() {
+    for (const line of WIN_LINES) {
+      const [a, b, c] = line;
+      if (state.board[a] && state.board[a] === state.board[b] && state.board[a] === state.board[c]) {
+        return line;
+      }
+    }
+    return null;
+  }
+
+  function handleWin(line, winner) {
+    state.gameOver = true;
+    state.locked = true;
+    state.winLine = line;
+    updateTurnAuras();
+    nextBtnEl.classList.add('pulse-next');
+
+    line.forEach(i => {
+      const tile = boardFrameEl.querySelector(`.tile[data-idx="${i}"]`);
+      if (tile) tile.classList.add('win-tile');
+    });
+
+    drawWinRope(line);
+    SoundEngine.winFanfare();
+
+    if (winner === 'X') {
+      triggerCharAnim('pirate', 'anim-win', 0);
+      triggerCharAnim('parrot', 'anim-ruffle', 550);
+    } else {
+      triggerCharAnim('parrot', 'anim-win', 0);
+      triggerCharAnim('pirate', 'anim-recoil', 550);
+    }
+
+    // Shower of spinning gold coins & colorful feathers across the deck
+    for (let i = 0; i < 4; i++) {
+      setTimeout(() => {
+        spawnCoinBurst(
+          window.innerWidth * (0.25 + Math.random() * 0.5),
+          window.innerHeight * (0.2 + Math.random() * 0.35),
+          14
+        );
+        if (winner === 'O') {
+          spawnFeathers(
+            window.innerWidth * (0.55 + Math.random() * 0.35),
+            window.innerHeight * (0.3 + Math.random() * 0.3),
+            10
+          );
+        }
+      }, i * 260);
+    }
+
+    state.autoResetTimer = setTimeout(() => {
+      buildBoard();
+    }, 3400);
+  }
+
+  function handleDraw() {
+    state.gameOver = true;
+    state.locked = true;
+    updateTurnAuras();
+    nextBtnEl.classList.add('pulse-next');
+    SoundEngine.drawChord();
+    triggerCharAnim('pirate', 'anim-recoil', 600);
+    triggerCharAnim('parrot', 'anim-ruffle', 600);
+
+    state.autoResetTimer = setTimeout(() => {
+      buildBoard();
+    }, 2600);
+  }
+
+  function drawWinRope(line) {
+    const coords = [
+      [50, 50], [150, 50], [250, 50],
+      [50, 150], [150, 150], [250, 150],
+      [50, 250], [150, 250], [250, 250]
+    ];
+    const [x1, y1] = coords[line[0]];
+    const [x2, y2] = coords[line[2]];
+    const len = Math.hypot(x2 - x1, y2 - y1);
+
+    winLineSvg.innerHTML = `
+      <defs>
+        <filter id="glowGold" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="4" result="blur"/>
+          <feMerge>
+            <feMergeNode in="blur"/>
+            <feMergeNode in="SourceGraphic"/>
+          </feMerge>
+        </filter>
+      </defs>
+      <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"
+        stroke="#ffe878" stroke-width="10" stroke-linecap="round"
+        filter="url(#glowGold)"
+        stroke-dasharray="${len}" stroke-dashoffset="${len}">
+        <animate attributeName="stroke-dashoffset" from="${len}" to="0" dur="0.45s" fill="freeze"/>
+      </line>
+      <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"
+        stroke="#fffbe0" stroke-width="4" stroke-linecap="round"
+        stroke-dasharray="${len}" stroke-dashoffset="${len}">
+        <animate attributeName="stroke-dashoffset" from="${len}" to="0" dur="0.45s" fill="freeze"/>
+      </line>
+    `;
+  }
+
+  /* ============================================================================
+   * 5. CLEVER PARROT AI (1P Mode)
+   * ========================================================================== */
+  function chooseParrotMove() {
+    const empty = [];
+    for (let i = 0; i < 9; i++) if (state.board[i] === null) empty.push(i);
+    if (empty.length === 0) return -1;
+
+    // 72% smart (win or block), 28% playful
+    if (Math.random() < 0.72) {
+      for (const idx of empty) {
+        state.board[idx] = 'O';
+        const w = checkWin();
+        state.board[idx] = null;
+        if (w) return idx;
+      }
+      for (const idx of empty) {
+        state.board[idx] = 'X';
+        const w = checkWin();
+        state.board[idx] = null;
+        if (w) return idx;
+      }
+      if (state.board[4] === null && Math.random() < 0.65) return 4;
+      const corners = [0, 2, 6, 8].filter(i => state.board[i] === null);
+      if (corners.length > 0 && Math.random() < 0.65) {
+        return corners[Math.floor(Math.random() * corners.length)];
+      }
+    }
+    return empty[Math.floor(Math.random() * empty.length)];
+  }
+
+  function triggerParrotAI() {
+    state.locked = true;
+    const oPos = getElCenter(parrotWrap);
+    spawnFeathers(oPos.x, oPos.y - 20, 4);
+
+    state.aiTimer = setTimeout(() => {
+      if (state.gameOver) return;
+      const idx = chooseParrotMove();
+      if (idx === -1) return;
+
+      const tile = boardFrameEl.querySelector(`.tile[data-idx="${idx}"]`);
+      if (tile) tile.classList.add('ai-target');
+      SoundEngine.woodClick();
+
+      state.aiTimer = setTimeout(() => {
+        if (state.gameOver) return;
+        stampCell(idx, 'O');
+      }, 420);
+    }, 620);
+  }
+
+  /* ============================================================================
+   * 6. FOREGROUND PARTICLES (Doubloons, Sparkles, Feathers, Water Drops, Dust)
+   * ========================================================================== */
+  const particles = [];
+  const FEATHER_COLORS = ['#ef3b2d', '#1e90ff', '#ffd633', '#2ecc71'];
+
+  function spawnCoinBurst(x, y, count) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 110 + Math.random() * 260;
+      particles.push({
+        type: 'coin',
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 180,
+        size: 7 + Math.random() * 6,
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: 6 + Math.random() * 8,
+        life: 1,
+        decay: 0.75 + Math.random() * 0.45
+      });
+    }
+  }
+
+  function spawnSparkles(x, y, count) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 60 + Math.random() * 170;
+      particles.push({
+        type: 'sparkle',
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 40,
+        size: 5 + Math.random() * 6,
+        life: 1,
+        decay: 1.2 + Math.random() * 0.7
+      });
+    }
+  }
+
+  function spawnFeathers(x, y, count) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 70 + Math.random() * 160;
+      particles.push({
+        type: 'feather',
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 95,
+        size: 8 + Math.random() * 6,
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 6,
+        color: FEATHER_COLORS[Math.floor(Math.random() * FEATHER_COLORS.length)],
+        life: 1,
+        decay: 0.55 + Math.random() * 0.35
+      });
+    }
+  }
+
+  function spawnDust(x, y, count) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 40 + Math.random() * 90;
+      particles.push({
+        type: 'dust',
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 30,
+        size: 7 + Math.random() * 8,
+        life: 1,
+        decay: 1.2 + Math.random() * 0.6
+      });
+    }
+  }
+
+  function spawnWaterSplash(x, y, count) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 90 + Math.random() * 210;
+      particles.push({
+        type: 'drop',
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 90,
+        size: 4 + Math.random() * 5,
+        life: 1,
+        decay: 1.1 + Math.random() * 0.6
+      });
+    }
+  }
+
+  /* ============================================================================
+   * 7. LIVING BACKGROUND & PROCEDURAL CHARACTERS CANVAS
+   * ========================================================================== */
+  const bgCanvas = document.getElementById('bgCanvas');
+  const bgCtx = bgCanvas.getContext('2d');
+  const fxCanvas = document.getElementById('fxCanvas');
+  const fxCtx = fxCanvas.getContext('2d');
+
+  let W = window.innerWidth;
+  let H = window.innerHeight;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resizeCanvases() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    [bgCanvas, fxCanvas].forEach(c => {
+      c.width = Math.floor(W * dpr);
+      c.height = Math.floor(H * dpr);
+      c.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
+    });
+  }
+  window.addEventListener('resize', resizeCanvases);
+  resizeCanvases();
+
+  // Clouds, seagulls & dust motes
+  const clouds = Array.from({ length: 6 }, (_, i) => ({
+    x: (i / 6) * 1.2,
+    y: 0.08 + (i % 3) * 0.07,
+    scale: 0.7 + Math.random() * 0.7,
+    speed: 0.004 + Math.random() * 0.005
+  }));
+
+  const gulls = Array.from({ length: 4 }, (_, i) => ({
+    x: Math.random(),
+    y: 0.1 + Math.random() * 0.18,
+    speed: 0.018 + Math.random() * 0.014,
+    phase: Math.random() * Math.PI * 2,
+    scale: 0.7 + Math.random() * 0.45
+  }));
+
+  const dustMotes = Array.from({ length: 28 }, () => ({
+    x: Math.random(),
+    y: Math.random(),
+    r: 1.5 + Math.random() * 2.5,
+    phase: Math.random() * Math.PI * 2,
+    speedY: 0.005 + Math.random() * 0.01
+  }));
+
+  /* --- Draw Sunlit Sky, Ocean, Seagulls, Sail & Ship Deck --- */
+  function drawLivingBackground(ctx, t) {
+    const horizonY = H * 0.44;
+
+    // 1. Warm Golden-Azure Sky
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+    skyGrad.addColorStop(0, '#3aa3d8');
+    skyGrad.addColorStop(0.55, '#89d5e8');
+    skyGrad.addColorStop(1, '#ffdfa3');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, horizonY + 4);
+
+    // Sun & soft halo
+    const sunX = W * 0.52;
+    const sunY = H * 0.17;
+    const sunHalo = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, H * 0.34);
+    sunHalo.addColorStop(0, 'rgba(255, 252, 220, 0.95)');
+    sunHalo.addColorStop(0.22, 'rgba(255, 232, 150, 0.55)');
+    sunHalo.addColorStop(1, 'rgba(255, 220, 120, 0)');
+    ctx.fillStyle = sunHalo;
+    ctx.fillRect(0, 0, W, horizonY + 40);
+
+    // Drifting Clouds
+    clouds.forEach(c => {
+      const cx = ((c.x + t * c.speed) % 1.3 - 0.15) * W;
+      const cy = c.y * H;
+      const s = c.scale * Math.min(W, H) * 0.085;
+      ctx.fillStyle = 'rgba(255, 249, 235, 0.78)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, s * 0.6, 0, Math.PI * 2);
+      ctx.arc(cx + s * 0.55, cy - s * 0.18, s * 0.75, 0, Math.PI * 2);
+      ctx.arc(cx + s * 1.2, cy, s * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Flying Seagulls
+    ctx.strokeStyle = '#3d4c5c';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    gulls.forEach(g => {
+      const gx = ((g.x + t * g.speed) % 1.2 - 0.1) * W;
+      const gy = g.y * H + Math.sin(t * 2 + g.phase) * 8;
+      const flap = Math.sin(t * 6.5 + g.phase) * 7 * g.scale;
+      const wing = 13 * g.scale;
+      ctx.beginPath();
+      ctx.moveTo(gx - wing, gy - flap);
+      ctx.quadraticCurveTo(gx - wing * 0.4, gy - 6 * g.scale, gx, gy);
+      ctx.quadraticCurveTo(gx + wing * 0.4, gy - 6 * g.scale, gx + wing, gy - flap);
+      ctx.stroke();
+    });
+
+    // 2. Sunlit Turquoise Ocean with Layered Rolling Waves
+    const oceanGrad = ctx.createLinearGradient(0, horizonY, 0, H * 0.72);
+    oceanGrad.addColorStop(0, '#1aa5b8');
+    oceanGrad.addColorStop(0.5, '#0f7f9e');
+    oceanGrad.addColorStop(1, '#094e6e');
+    ctx.fillStyle = oceanGrad;
+    ctx.fillRect(0, horizonY, W, H * 0.32);
+
+    // Distant Tropical Island Silhouette on horizon
+    const islX = W * 0.77;
+    ctx.fillStyle = 'rgba(26, 98, 110, 0.55)';
+    ctx.beginPath();
+    ctx.moveTo(islX - 75, horizonY + 2);
+    ctx.quadraticCurveTo(islX - 20, horizonY - 26, islX + 35, horizonY - 12);
+    ctx.quadraticCurveTo(islX + 75, horizonY - 4, islX + 95, horizonY + 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sun shimmer on water
+    for (let i = 0; i < 14; i++) {
+      const wy = horizonY + 8 + i * (H * 0.017);
+      const shimmerW = (40 + i * 16) + Math.sin(t * 3 + i) * 18;
+      ctx.fillStyle = `rgba(255, 240, 180, ${0.42 - i * 0.025})`;
+      ctx.beginPath();
+      ctx.ellipse(sunX + Math.sin(t * 2 + i) * 12, wy, shimmerW, 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Animated rolling wave crests
+    for (let layer = 0; layer < 3; layer++) {
+      const baseY = horizonY + (layer + 1) * (H * 0.065);
+      ctx.fillStyle = layer === 0 ? 'rgba(28, 175, 190, 0.55)' : (layer === 1 ? 'rgba(15, 132, 158, 0.65)' : 'rgba(9, 92, 124, 0.78)');
+      ctx.beginPath();
+      ctx.moveTo(0, H);
+      for (let x = 0; x <= W + 40; x += 40) {
+        const y = baseY + Math.sin(x * 0.012 + t * (1.5 + layer * 0.5) + layer * 2) * (6 + layer * 3);
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 3. Swaying Canvas Sail & Rigging Ropes (top-left background accent)
+    const sway = Math.sin(t * 1.1) * 10;
+    ctx.save();
+    // Wooden mast on far left
+    const mastGrad = ctx.createLinearGradient(W * 0.02, 0, W * 0.06, 0);
+    mastGrad.addColorStop(0, '#4c260f');
+    mastGrad.addColorStop(0.5, '#7e4721');
+    mastGrad.addColorStop(1, '#3b1b09');
+    ctx.fillStyle = mastGrad;
+    ctx.fillRect(W * 0.03, 0, W * 0.03, H * 0.75);
+
+    // Billowing warm cream sail
+    const sailGrad = ctx.createLinearGradient(0, 0, W * 0.24, H * 0.35);
+    sailGrad.addColorStop(0, '#f7ebd2');
+    sailGrad.addColorStop(0.7, '#e2cca3');
+    sailGrad.addColorStop(1, '#bfa171');
+    ctx.fillStyle = sailGrad;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.04, H * 0.04);
+    ctx.quadraticCurveTo(W * 0.16 + sway, H * 0.08, W * 0.25 + sway * 0.8, H * 0.02);
+    ctx.quadraticCurveTo(W * 0.18 + sway * 1.2, H * 0.24, W * 0.04, H * 0.36);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#9c7d4e';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Rigging ropes
+    ctx.strokeStyle = 'rgba(130, 86, 42, 0.65)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.05, H * 0.05);
+    ctx.lineTo(W * 0.32, H * 0.64);
+    ctx.moveTo(W * 0.96, 0);
+    ctx.lineTo(W * 0.74, H * 0.64);
+    ctx.stroke();
+    ctx.restore();
+
+    // 4. Carved Mahogany Ship Gunwale / Railing
+    const railY = H * 0.64;
+    const deckY = H * 0.72;
+
+    // Railing posts
+    ctx.fillStyle = '#4e270f';
+    for (let x = W * 0.05; x < W; x += W * 0.11) {
+      ctx.fillRect(x, railY, 14, deckY - railY + 8);
+    }
+
+    // Top carved railing beam
+    const railGrad = ctx.createLinearGradient(0, railY - 14, 0, railY + 14);
+    railGrad.addColorStop(0, '#9c5b2b');
+    railGrad.addColorStop(0.45, '#6e3a17');
+    railGrad.addColorStop(1, '#3b1c09');
+    ctx.fillStyle = railGrad;
+    ctx.fillRect(0, railY - 12, W, 24);
+    ctx.strokeStyle = '#d49d47';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, railY - 11);
+    ctx.lineTo(W, railY - 11);
+    ctx.stroke();
+
+    // 5. Perspective Wooden Ship Deck Planks
+    const deckGrad = ctx.createLinearGradient(0, deckY, 0, H);
+    deckGrad.addColorStop(0, '#8a5025');
+    deckGrad.addColorStop(0.4, '#6b3b19');
+    deckGrad.addColorStop(1, '#3e1f0c');
+    ctx.fillStyle = deckGrad;
+    ctx.fillRect(0, deckY, W, H - deckY);
+
+    // Perspective plank seams
+    ctx.strokeStyle = 'rgba(30, 12, 3, 0.55)';
+    ctx.lineWidth = 2;
+    const vanishX = W * 0.5;
+    const vanishY = H * 0.42;
+    for (let i = -8; i <= 8; i++) {
+      ctx.beginPath();
+      ctx.moveTo(vanishX + i * (W * 0.065), deckY);
+      ctx.lineTo(vanishX + i * (W * 0.145), H);
+      ctx.stroke();
+    }
+    // Horizontal plank joints
+    for (let row = 1; row <= 3; row++) {
+      const py = deckY + (H - deckY) * (row / 3.4);
+      ctx.beginPath();
+      ctx.moveTo(0, py);
+      ctx.lineTo(W, py);
+      ctx.stroke();
+    }
+  }
+
+  /* --- Draw Foreground Particles, Ambient Treasure Shimmer & Sunlit Dust Motes --- */
+  let treasureSparkleCooldown = 0;
+
+  function updateAndDrawFX(ctx, t, dt) {
+    ctx.clearRect(0, 0, W, H);
+
+    // Ambient golden twinkling stars over скарби.png
+    treasureSparkleCooldown -= dt;
+    if (treasureSparkleCooldown <= 0) {
+      treasureSparkleCooldown = 0.28 + Math.random() * 0.25;
+      const tr = treasureWrap.getBoundingClientRect();
+      if (tr.width > 0) {
+        particles.push({
+          type: 'sparkle',
+          x: tr.left + tr.width * (0.2 + Math.random() * 0.6),
+          y: tr.top + tr.height * (0.25 + Math.random() * 0.5),
+          vx: (Math.random() - 0.5) * 18,
+          vy: -25 - Math.random() * 25,
+          size: 4 + Math.random() * 5,
+          life: 1,
+          decay: 1.1 + Math.random() * 0.5
+        });
+      }
+    }
+
+    // Floating sunlit dust motes
+    dustMotes.forEach(m => {
+      const mx = (m.x + Math.sin(t * 0.6 + m.phase) * 0.015) * W;
+      const my = ((m.y - t * m.speedY) % 1 + 1) % 1 * H;
+      const alpha = 0.22 + Math.sin(t * 2 + m.phase) * 0.15;
+      ctx.fillStyle = `rgba(255, 245, 200, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(mx, my, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= p.decay * dt;
+      if (p.life <= 0) {
+        particles.splice(i, 1);
+        continue;
+      }
+
+      if (p.type === 'feather') {
+        p.vy += 120 * dt;
+        p.vx += Math.sin(t * 5 + i) * 35 * dt;
+        p.rot += p.rotSpeed * dt;
+      } else if (p.type === 'dust') {
+        p.vy -= 25 * dt;
+      } else {
+        p.vy += (p.type === 'sparkle' ? 35 : 520) * dt;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.translate(p.x, p.y);
+
+      if (p.type === 'coin') {
+        p.rot += p.rotSpeed * dt;
+        const scaleX = Math.cos(p.rot);
+        ctx.scale(scaleX, 1);
+        ctx.fillStyle = '#f7c948';
+        ctx.strokeStyle = '#8c530c';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fff5bd';
+        ctx.beginPath();
+        ctx.arc(-p.size * 0.25, -p.size * 0.25, p.size * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === 'sparkle') {
+        ctx.fillStyle = '#fff3a8';
+        ctx.beginPath();
+        const r = p.size * p.life;
+        ctx.moveTo(0, -r * 1.6);
+        ctx.lineTo(r * 0.45, -r * 0.45);
+        ctx.lineTo(r * 1.6, 0);
+        ctx.lineTo(r * 0.45, r * 0.45);
+        ctx.lineTo(0, r * 1.6);
+        ctx.lineTo(-r * 0.45, r * 0.45);
+        ctx.lineTo(-r * 1.6, 0);
+        ctx.lineTo(-r * 0.45, -r * 0.45);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.type === 'feather') {
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size * 1.4, p.size * 0.48, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(-p.size * 1.2, 0);
+        ctx.lineTo(p.size * 1.2, 0);
+        ctx.stroke();
+      } else if (p.type === 'dust') {
+        ctx.fillStyle = 'rgba(235, 220, 190, 0.7)';
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size * (1.3 - p.life * 0.5), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === 'drop') {
+        ctx.fillStyle = '#7ee5ff';
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size * p.life, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /* ============================================================================
+   * 8. MAIN 60FPS ANIMATION LOOP & CONTROLS
+   * ========================================================================== */
+  let lastTime = performance.now();
+
+  function animate(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    const t = now / 1000;
+
+    drawLivingBackground(bgCtx, t);
+    updateAndDrawFX(fxCtx, t, dt);
+
+    requestAnimationFrame(animate);
+  }
+
+  // Interactive Easter Eggs on Pirate, Parrot & Treasure Chest
+  pirateWrap.addEventListener('click', () => {
+    SoundEngine.saberStamp();
+    triggerCharAnim('pirate', 'anim-lunge', 650);
+    const p = getElCenter(pirateWrap);
+    spawnSparkles(p.x + 24, p.y - 24, 14);
+  });
+
+  parrotWrap.addEventListener('click', () => {
+    SoundEngine.parrotWhistle();
+    triggerCharAnim('parrot', 'anim-jump', 720);
+    const p = getElCenter(parrotWrap);
+    spawnFeathers(p.x, p.y - 10, 10);
+  });
+
+  treasureWrap.addEventListener('click', () => {
+    SoundEngine.coinChime();
+    const p = getElCenter(treasureWrap);
+    spawnSparkles(p.x, p.y - 10, 14);
+  });
+
+  // Top-right minimalist button listeners
+  document.getElementById('btn-mode').addEventListener('click', () => {
+    SoundEngine.woodClick();
+    state.opMode = state.opMode === 'mixed' ? 'add' : (state.opMode === 'add' ? 'sub' : 'mixed');
+    updateIconButtons();
+    buildBoard();
+  });
+
+  document.getElementById('btn-players').addEventListener('click', () => {
+    SoundEngine.woodClick();
+    state.twoPlayer = !state.twoPlayer;
+    updateIconButtons();
+    buildBoard();
+  });
+
+  document.getElementById('btn-sound').addEventListener('click', () => {
+    SoundEngine.toggleMute();
+    updateIconButtons();
+  });
+
+  document.getElementById('btn-next').addEventListener('click', () => {
+    SoundEngine.woodClick();
+    buildBoard();
+  });
+
+  document.getElementById('medallion-close').addEventListener('click', () => {
+    SoundEngine.woodClick();
+    closeMedallion();
+  });
+
+  medallionBackdrop.addEventListener('click', e => {
+    if (e.target === medallionBackdrop) {
+      SoundEngine.woodClick();
+      closeMedallion();
+    }
+  });
+
+  window.onload = () => {
+    attachImageFallbacks();
+    updateIconButtons();
+    buildBoard();
+    requestAnimationFrame(animate);
+  };
+})();
+</script>
+</body>
+</html>
